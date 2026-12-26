@@ -1,0 +1,6 @@
+{
+  "name": "影谱 · 基于知识图谱的跨域电影推荐系统",
+  "description": "融合电影、图书、音乐三域实体的知识图谱构建、存储管理、语义关联查询、跨域电影推荐与离线评测分析平台。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
