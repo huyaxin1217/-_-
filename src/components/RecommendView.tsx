@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowRight,
   Globe,
@@ -41,6 +42,7 @@ import {
 } from '../lib/kgEnrichClient';
 import { GraphCanvas } from './GraphCanvas';
 import { DisambiguationOption, DisambiguationPicker } from './DisambiguationPicker';
+import { EASE_OUT_EXPO } from './MotionPrimitives';
 
 interface RecommendViewProps {
   graphData: KnowledgeGraphData;
@@ -547,25 +549,33 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-1 p-1 bg-[#EBEEF3] rounded-md self-start">
-          <button
-            type="button"
-            onClick={() => setSubTab('results')}
-            className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap ${
-              subTab === 'results' ? 'bg-white text-[#111827] shadow-xs' : 'text-[#5A6577]'
-            }`}
-          >
-            推荐工作台
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubTab('algorithm')}
-            className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap ${
-              subTab === 'algorithm' ? 'bg-white text-[#111827] shadow-xs' : 'text-[#5A6577]'
-            }`}
-          >
-            算法流程与公式
-          </button>
+        <div className="inline-flex items-center gap-1 p-1 bg-[#E9EDF3] rounded-lg self-start">
+          {[
+            { id: 'results' as const, label: '推荐工作台' },
+            { id: 'algorithm' as const, label: '算法流程与公式' },
+          ].map((tab) => {
+            const active = subTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setSubTab(tab.id)}
+                className={`relative px-3.5 py-1.5 text-xs font-medium rounded-md whitespace-nowrap transition-colors ${
+                  active ? 'text-[#111827]' : 'text-[#5A6577] hover:text-[#111827]'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="recommend-subtab-pill"
+                    transition={{ type: 'spring', stiffness: 480, damping: 36 }}
+                    className="absolute inset-0 bg-white rounded-md shadow-xs"
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="relative z-10">{tab.label}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -1250,11 +1260,19 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                 const maxBar = Math.max(0.01, recs[0]?.score || 1);
                 const coverUrl = getCoverImage(item.movie.coverVariant);
                 return (
-                  <article
+                  <motion.article
                     key={item.movie.id}
-                    className="bg-white border border-[#E3E7ED] rounded-lg p-4 sm:p-5 flex flex-col sm:flex-row gap-4 hover:border-[#CBD2DC] transition-colors"
+                    layout
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{
+                      layout: { type: 'spring', stiffness: 360, damping: 32 },
+                      opacity: { duration: 0.22 },
+                      y: { duration: 0.24, ease: EASE_OUT_EXPO },
+                    }}
+                    className="group surface-elevated surface-elevated-interactive rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row gap-4"
                   >
-                    <div className="w-full sm:w-[96px] h-[128px] shrink-0 rounded-md overflow-hidden bg-[#ECEFF3]">
+                    <div className="w-full sm:w-[96px] h-[128px] shrink-0 rounded-lg overflow-hidden bg-[#ECEFF3]">
                       {!failedCovers[item.movie.id] ? (
                         <img
                           src={coverUrl}
@@ -1263,7 +1281,7 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                           onError={() =>
                             setFailedCovers((prev) => ({ ...prev, [item.movie.id]: true }))
                           }
-                          className="w-full h-full object-cover"
+                          className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
                         />
                       ) : (
                         <div className="w-full h-full flex items-center justify-center p-2 text-center text-[11px] font-medium text-[#4B5565] bg-gradient-to-br from-[#EEF3F9] to-[#EBF4F0]">
@@ -1400,7 +1418,7 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                         </div>
                       </div>
                     </div>
-                  </article>
+                  </motion.article>
                 );
               })}
             </div>
@@ -1481,62 +1499,73 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
       )}
 
       {/* Explanation Subgraph Modal */}
-      {explainItem && explainSubgraph && (
-        <div
-          className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
-          onClick={() => setExplainItem(null)}
-        >
-          <div
-            className="bg-white border border-[#E3E7ED] rounded-lg w-full max-w-4xl max-h-[90vh] overflow-y-auto p-6 space-y-4"
-            onClick={(e) => e.stopPropagation()}
+      <AnimatePresence>
+        {explainItem && explainSubgraph && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            className="fixed inset-0 z-50 bg-[#0F172A]/35 backdrop-blur-[3px] flex items-center justify-center p-4"
+            onClick={() => setExplainItem(null)}
           >
-            <div className="flex items-start justify-between gap-4 pb-3 border-b border-[#E3E7ED]">
-              <div>
-                <h3 className="text-lg font-semibold text-[#111827]">
-                  推荐解释子图：《{explainItem.movie.name}》
-                </h3>
-                <p className="text-xs text-[#5A6577] mt-0.5">{explainItem.reasonSummary}</p>
+            <motion.div
+              initial={{ opacity: 0, y: 12, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 8, scale: 0.98 }}
+              transition={{ duration: 0.22, ease: EASE_OUT_EXPO }}
+              className="bg-white border border-[#E3E7ED] rounded-xl w-full max-w-4xl max-h-[90vh] overflow-y-auto p-6 space-y-4"
+              style={{ boxShadow: 'var(--shadow-float)' }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-4 pb-3 border-b border-[#EEF0F4]">
+                <div>
+                  <h3 className="text-lg font-semibold text-[#111827]">
+                    推荐解释子图：《{explainItem.movie.name}》
+                  </h3>
+                  <p className="text-xs text-[#5A6577] mt-0.5">{explainItem.reasonSummary}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setExplainItem(null)}
+                  className="p-1.5 text-[#697586] hover:text-[#111827] transition-colors rounded-md"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setExplainItem(null)}
-                className="p-1.5 text-[#697586] hover:text-[#111827]"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
 
-            <GraphCanvas
-              data={explainSubgraph.data}
-              compact
-              height={380}
-              selectedNodeId={explainItem.movie.id}
-              highlightNodeIds={explainSubgraph.highlightNodes}
-              highlightEdgeIds={explainSubgraph.highlightEdges}
-            />
+              <GraphCanvas
+                data={explainSubgraph.data}
+                compact
+                height={380}
+                selectedNodeId={explainItem.movie.id}
+                highlightNodeIds={explainSubgraph.highlightNodes}
+                highlightEdgeIds={explainSubgraph.highlightEdges}
+              />
 
-            <div className="space-y-1.5 text-[12.5px]">
-              <div className="font-medium text-[#111827]">关键推理路径证据：</div>
-              {explainItem.evidencePaths.length === 0 ? (
-                <div className="text-[#697586]">基于全局质量与属性特征相似度命中。</div>
-              ) : (
-                explainItem.evidencePaths.map((p, idx) => (
-                  <div
-                    key={idx}
-                    className="px-3 py-2 bg-[#FAFBFD] border border-[#E3E7ED] rounded-md text-[#4B5565]"
-                  >
-                    <span className="font-mono text-[#9E4B2F] mr-2">#{idx + 1}</span>
-                    {p.summary}
-                    <span className="ml-2 font-mono text-[11px] text-[#697586] tabular-nums">
-                      (贡献 {p.score.toFixed(3)})
-                    </span>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+              <div className="space-y-1.5 text-[12.5px]">
+                <div className="font-medium text-[#111827]">关键推理路径证据：</div>
+                {explainItem.evidencePaths.length === 0 ? (
+                  <div className="text-[#697586]">基于全局质量与属性特征相似度命中。</div>
+                ) : (
+                  explainItem.evidencePaths.map((p, idx) => (
+                    <div
+                      key={idx}
+                      className="px-3 py-2 bg-[#FAFBFD] border border-[#E3E7ED] rounded-lg text-[#4B5565]"
+                    >
+                      <span className="font-mono text-[#9E4B2F] mr-2">#{idx + 1}</span>
+                      {p.summary}
+                      <span className="ml-2 font-mono text-[11px] text-[#697586] tabular-nums">
+                        (贡献 {p.score.toFixed(3)})
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

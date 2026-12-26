@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   ArrowLeftRight,
   Download,
@@ -114,6 +115,7 @@ function computeNoPathFallback(
 
 interface GraphManageViewProps {
   graphData: KnowledgeGraphData;
+  focusedEntityId?: string | null;
   onAddNode: (node: EntityNode) => void;
   onDeleteNode: (nodeId: string) => void;
   onAddEdge: (edge: RelationEdge) => void;
@@ -127,6 +129,7 @@ interface GraphManageViewProps {
 
 export const GraphManageView: React.FC<GraphManageViewProps> = ({
   graphData,
+  focusedEntityId,
   onAddNode,
   onDeleteNode,
   onAddEdge,
@@ -146,6 +149,15 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
   const [selectedNode, setSelectedNode] = useState<EntityNode | null>(
     () => graphData.nodes.find((n) => n.id === 'm_interstellar') || null
   );
+
+  useEffect(() => {
+    if (!focusedEntityId) return;
+    const target = graphData.nodes.find((n) => n.id === focusedEntityId);
+    if (!target) return;
+    setSubTab('explore');
+    setSelectedNode(target);
+    setVisibleTypes((prev) => (prev.includes(target.type) ? prev : [...prev, target.type]));
+  }, [focusedEntityId, graphData.nodes]);
 
   // Path finder state
   const [fromNode, setFromNode] = useState<EntityNode | null>(
@@ -629,23 +641,34 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center gap-1 p-1 bg-[#EBEEF3] rounded-md">
+          <div className="inline-flex items-center gap-1 p-1 bg-[#E9EDF3] rounded-lg">
             {[
               { id: 'explore' as const, label: '图谱与路径' },
               { id: 'cypher' as const, label: 'Cypher 查询' },
               { id: 'crud' as const, label: '数据维护' },
-            ].map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setSubTab(t.id)}
-                className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap ${
-                  subTab === t.id ? 'bg-white text-[#111827] shadow-xs' : 'text-[#5A6577]'
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
+            ].map((t) => {
+              const active = subTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setSubTab(t.id)}
+                  className={`relative px-3.5 py-1.5 text-xs font-medium rounded-md whitespace-nowrap transition-colors ${
+                    active ? 'text-[#111827]' : 'text-[#5A6577] hover:text-[#111827]'
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="graph-subtab-pill"
+                      transition={{ type: 'spring', stiffness: 480, damping: 36 }}
+                      className="absolute inset-0 bg-white rounded-md shadow-xs"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="relative z-10">{t.label}</span>
+                </button>
+              );
+            })}
           </div>
           <button
             type="button"
@@ -668,21 +691,44 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
                 <span className="text-xs text-[#697586] mr-1">显示实体：</span>
                 {PRIMARY_ENTITY_ORDER.map((t) => {
                   const active = visibleTypes.includes(t);
+                  const meta = ENTITY_META[t];
                   return (
                     <button
                       key={t}
                       type="button"
                       onClick={() => toggleType(t)}
-                      className={`px-2.5 py-1 text-xs rounded-md border transition-colors whitespace-nowrap ${
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border transition-colors whitespace-nowrap ${
                         active
-                          ? 'bg-[#2B4C7E]/8 border-[#2B4C7E]/40 text-[#111827] font-medium'
-                          : 'bg-white border-[#E3E7ED] text-[#9AA4B2]'
+                          ? 'bg-white border-[#CBD2DC] text-[#111827] font-medium shadow-2xs'
+                          : 'bg-[#F8FAFC] border-[#E3E7ED] text-[#9AA4B2] line-through'
                       }`}
                     >
-                      {ENTITY_META[t].label}
+                      <span
+                        className={`w-2 h-2 rounded-full border-2 bg-white ${active ? 'opacity-100' : 'opacity-35'}`}
+                        style={{ borderColor: meta.color }}
+                        aria-hidden="true"
+                      />
+                      {meta.label}
                     </button>
                   );
                 })}
+              </div>
+              <div className="flex items-center gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setVisibleTypes(PRIMARY_ENTITY_ORDER.slice())}
+                  className="text-[#2B4C7E] hover:underline whitespace-nowrap"
+                >
+                  全部显示
+                </button>
+                <span className="text-[#CBD2DC]">·</span>
+                <button
+                  type="button"
+                  onClick={() => setVisibleTypes(['Movie', 'Book', 'Music', 'Person'])}
+                  className="text-[#5A6577] hover:text-[#111827] hover:underline whitespace-nowrap"
+                >
+                  仅看核心域
+                </button>
               </div>
             </div>
 
@@ -919,15 +965,17 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
               <GraphCanvas
                 data={graphData}
                 visibleTypes={visibleTypes}
+                onToggleType={toggleType}
+                onSetVisibleTypes={setVisibleTypes}
                 selectedNodeId={selectedNode?.id ?? null}
                 highlightNodeIds={highlightNodeIds}
                 highlightEdgeIds={highlightEdgeIds}
-                height={520}
+                height={560}
                 onSelectNode={(n) => setSelectedNode(n)}
               />
             </div>
 
-            <div className="xl:col-span-4 bg-white border border-[#E3E7ED] rounded-lg p-5 flex flex-col max-h-[520px]">
+            <div className="xl:col-span-4 surface-elevated rounded-xl p-5 flex flex-col max-h-[560px]">
               {!selectedNode ? (
                 <div className="m-auto text-center text-sm text-[#697586] px-4">
                   在左侧知识图谱画布中点击任意实体节点，可查看其属性详情及一跳语义关联。
