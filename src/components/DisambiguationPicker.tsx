@@ -42,22 +42,22 @@ export const DisambiguationPicker: React.FC<DisambiguationPickerProps> = ({
       initial={{ opacity: 0, y: -6, scale: 0.99 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ duration: 0.2, ease: EASE_OUT_EXPO }}
-      className="p-3.5 rounded-xl border border-[#CBD2DC] bg-[#FAFBFD] space-y-2.5 text-xs"
-      style={{ boxShadow: 'var(--shadow-card)' }}
+      className="p-4 rounded-[18px] border border-black/[0.08] bg-[#F5F5F7] space-y-2.5 text-xs"
+      style={{ boxShadow: 'var(--shadow-apple-card)' }}
     >
       <div className="flex items-center justify-between gap-2 px-0.5">
-        <span className="font-medium text-[#111827]">{title}</span>
+        <span className="font-medium text-[#1D1D1F]">{title}</span>
         <button
           type="button"
           onClick={onClose}
           aria-label="关闭候选列表"
-          className="text-[#9AA4B2] hover:text-[#111827] transition-colors shrink-0 p-0.5 rounded"
+          className="text-[#86868B] hover:text-[#1D1D1F] transition-colors shrink-0 p-1 rounded-full"
         >
           <X className="w-3.5 h-3.5" />
         </button>
       </div>
 
-      <div className="divide-y divide-[#EEF0F4] bg-white border border-[#E3E7ED] rounded-lg overflow-hidden">
+      <div className="divide-y divide-black/[0.05] bg-white border border-black/[0.06] rounded-[14px] overflow-hidden">
         {options.map((opt) => {
           const meta = ENTITY_META[opt.type];
           return (
@@ -66,7 +66,7 @@ export const DisambiguationPicker: React.FC<DisambiguationPickerProps> = ({
               type="button"
               disabled={loading}
               onClick={() => onPick(opt)}
-              className="w-full text-left px-3.5 py-2.5 hover:bg-[#EEF3F9]/80 disabled:opacity-60 transition-colors"
+              className="w-full text-left px-3.5 py-2.5 hover:bg-[#0071E3]/[0.06] disabled:opacity-60 transition-colors"
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
@@ -76,24 +76,24 @@ export const DisambiguationPicker: React.FC<DisambiguationPickerProps> = ({
                   >
                     {meta.label}
                   </span>
-                  <span className="font-medium text-[#111827] truncate">{opt.name}</span>
+                  <span className="font-medium text-[#1D1D1F] truncate">{opt.name}</span>
                   {opt.year && (
-                    <span className="font-mono text-[#2B4C7E] tabular-nums shrink-0">
+                    <span className="font-mono text-[#0066CC] tabular-nums shrink-0">
                       ({opt.year})
                     </span>
                   )}
                   {opt.enName && opt.enName !== opt.name && (
-                    <span className="text-[11px] text-[#697586] truncate hidden sm:inline">
+                    <span className="text-[11px] text-[#6E6E73] truncate hidden sm:inline">
                       {opt.enName}
                     </span>
                   )}
                 </div>
-                <span className="text-[11px] text-[#697586] whitespace-nowrap shrink-0">
+                <span className="text-[11px] text-[#86868B] whitespace-nowrap shrink-0">
                   {opt.sourceLabel}
                 </span>
               </div>
               {(opt.creatorHint || opt.country || opt.description) && (
-                <div className="text-[11px] text-[#5A6577] mt-0.5 truncate">
+                <div className="text-[11px] text-[#6E6E73] mt-0.5 truncate">
                   {[opt.creatorHint, opt.country, opt.description].filter(Boolean).join(' · ')}
                 </div>
               )}

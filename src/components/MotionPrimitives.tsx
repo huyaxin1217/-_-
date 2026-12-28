@@ -14,10 +14,10 @@ export const PageStage: React.FC<PageStageProps> = ({ pageKey, children }) => {
   return (
     <motion.div
       key={pageKey}
-      initial={prefersReduced ? { opacity: 1 } : { opacity: 0, y: 10 }}
+      initial={prefersReduced ? { opacity: 1 } : { opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
-      transition={{ duration: prefersReduced ? 0.05 : 0.22, ease: EASE_OUT_EXPO }}
+      transition={{ duration: prefersReduced ? 0.05 : 0.26, ease: EASE_OUT_EXPO }}
     >
       {children}
     </motion.div>
@@ -36,7 +36,7 @@ export const AnimatedNumber: React.FC<AnimatedNumberProps> = ({
   value,
   decimals = 0,
   suffix = '',
-  durationMs = 520,
+  durationMs = 560,
   className = '',
 }) => {
   const prefersReduced = useReducedMotion();
@@ -72,7 +72,6 @@ export const AnimatedNumber: React.FC<AnimatedNumberProps> = ({
     return () => cancelAnimationFrame(rafId);
   }, [value, durationMs, prefersReduced]);
 
-  // First mount gentle count-up from 0
   const mountedRef = useRef(false);
   useEffect(() => {
     if (mountedRef.current || prefersReduced) return;
@@ -123,16 +122,16 @@ export const FloatingToast: React.FC<FloatingToastProps> = ({ message, onDismiss
           initial={{ opacity: 0, y: 18, scale: 0.96 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 12, scale: 0.96 }}
-          transition={{ duration: 0.22, ease: EASE_OUT_EXPO }}
-          className="fixed bottom-5 right-5 z-50 bg-[#141C28]/95 backdrop-blur-md text-white text-[13px] pl-4 pr-3 py-2.5 rounded-lg border border-white/10 max-w-sm flex items-center gap-3"
-          style={{ boxShadow: 'var(--shadow-float)' }}
+          transition={{ duration: 0.24, ease: EASE_OUT_EXPO }}
+          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-[#1D1D1F]/92 backdrop-blur-xl text-white text-[13px] pl-5 pr-3.5 py-2.5 rounded-full border border-white/12 max-w-[90vw] sm:max-w-lg flex items-center gap-3"
+          style={{ boxShadow: 'var(--shadow-apple-float)' }}
         >
-          <span className="leading-snug">{message}</span>
+          <span className="leading-snug truncate">{message}</span>
           <button
             type="button"
             onClick={onDismiss}
             aria-label="关闭提示"
-            className="text-white/55 hover:text-white transition-colors shrink-0 p-0.5 rounded"
+            className="text-white/55 hover:text-white transition-colors shrink-0 p-0.5 rounded-full"
           >
             <X className="w-3.5 h-3.5" />
           </button>

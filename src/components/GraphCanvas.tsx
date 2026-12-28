@@ -1,28 +1,18 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { EntityNode, EntityType, KnowledgeGraphData, RelationEdge } from '../types/kg';
-import { ENTITY_META, PRIMARY_ENTITY_ORDER, RELATION_META } from '../lib/constants';
-import {
-  GitFork,
-  Layers,
-  Minus,
-  Play,
-  Plus,
-  RotateCcw,
-} from 'lucide-react';
-
-type LayoutMode = 'hierarchical' | 'force';
+import { ENTITY_META, RELATION_META } from '../lib/constants';
+import { Focus, Layers, Maximize2, Minus, Plus, RotateCcw } from 'lucide-react';
+import { GraphNodePopover } from './GraphNodePopover';
 
 interface GraphCanvasProps {
   data: KnowledgeGraphData;
   visibleTypes?: EntityType[];
-  onToggleType?: (type: EntityType) => void;
-  onSetVisibleTypes?: (types: EntityType[]) => void;
   selectedNodeId?: string | null;
   highlightNodeIds?: string[];
   highlightEdgeIds?: string[];
   height?: number;
   compact?: boolean;
-  defaultLayout?: LayoutMode;
+  showNodeCard?: boolean;
   onSelectNode?: (node: EntityNode | null) => void;
 }
 
@@ -32,230 +22,164 @@ interface SimNode extends EntityNode {
   vx: number;
   vy: number;
   degree: number;
-  targetX: number;
-  targetY: number;
-  opacity: number;
-  scale: number;
 }
 
-const HIERARCHY_TIERS: Array<{
-  yOffset: number;
-  label: string;
-  types: EntityType[];
-}> = [
-  { yOffset: -205, label: '创作者层', types: ['Person'] },
-  { yOffset: -20, label: '核心跨域层', types: ['Book', 'Movie', 'Music'] },
-  { yOffset: 165, label: '语义桥接层', types: ['Genre', 'Theme', 'Mood'] },
-  { yOffset: 280, label: '年代背景层', types: ['Era'] },
-];
-
-const CORE_TYPES: EntityType[] = ['Movie', 'Book', 'Music', 'Person'];
-
-function computeTierTarget(
-  type: EntityType,
-  idx: number,
-  count: number,
-  compact: boolean
-): { x: number; y: number } {
-  const s = compact ? 0.72 : 1;
-
-  if (type === 'Person') {
-    const cols = Math.min(count, compact ? 7 : 10);
-    const row = Math.floor(idx / cols);
-    const col = idx % cols;
-    const rowCount = Math.min(cols, count - row * cols);
-    const spacingX = (compact ? 68 : 92);
-    const x = (col - (rowCount - 1) / 2) * spacingX;
-    const y = (-205 - row * 52) * s;
-    return { x, y };
-  }
-
-  if (type === 'Book') {
-    const cols = Math.max(1, Math.min(count, 3));
-    const row = Math.floor(idx / cols);
-    const col = idx % cols;
-    const rows = Math.ceil(count / cols);
-    const x = (-310 * s) + (col - (cols - 1) / 2) * (compact ? 58 : 74);
-    const y = (-20 * s) + (row - (rows - 1) / 2) * (compact ? 52 : 64);
-    return { x, y };
-  }
-
-  if (type === 'Movie') {
-    const cols = Math.max(1, Math.min(count, compact ? 4 : 5));
-    const row = Math.floor(idx / cols);
-    const col = idx % cols;
-    const rows = Math.ceil(count / cols);
-    const rowCount = Math.min(cols, count - row * cols);
-    const x = (col - (rowCount - 1) / 2) * (compact ? 64 : 84);
-    const y = (-20 * s) + (row - (rows - 1) / 2) * (compact ? 54 : 68);
-    return { x, y };
-  }
-
-  if (type === 'Music') {
-    const cols = Math.max(1, Math.min(count, 3));
-    const row = Math.floor(idx / cols);
-    const col = idx % cols;
-    const rows = Math.ceil(count / cols);
-    const x = (310 * s) + (col - (cols - 1) / 2) * (compact ? 58 : 74);
-    const y = (-20 * s) + (row - (rows - 1) / 2) * (compact ? 52 : 64);
-    return { x, y };
-  }
-
-  if (type === 'Genre') {
-    const spacing = compact ? 54 : 70;
-    const x = (-255 * s) + (idx - (count - 1) / 2) * spacing;
-    return { x, y: 165 * s + (idx % 2 === 0 ? -10 : 12) };
-  }
-
-  if (type === 'Theme') {
-    const spacing = compact ? 60 : 78;
-    const x = (idx - (count - 1) / 2) * spacing;
-    return { x, y: 165 * s + (idx % 2 === 0 ? 12 : -10) };
-  }
-
-  if (type === 'Mood') {
-    const spacing = compact ? 54 : 70;
-    const x = (255 * s) + (idx - (count - 1) / 2) * spacing;
-    return { x, y: 165 * s + (idx % 2 === 0 ? -10 : 12) };
-  }
-
-  // Era
-  const spacing = compact ? 70 : 96;
-  return { x: (idx - (count - 1) / 2) * spacing, y: 280 * s };
+interface CamState {
+  x: number;
+  y: number;
+  k: number;
 }
 
-function computeRadialTarget(
-  type: EntityType,
-  idx: number,
-  count: number,
-  compact: boolean
-): { x: number; y: number } {
-  const typeGroups: Record<EntityType, { cx: number; cy: number; r: number }> = {
-    Movie: { cx: 0, cy: 0, r: compact ? 105 : 148 },
-    Book: { cx: compact ? -200 : -280, cy: -25, r: compact ? 84 : 118 },
-    Music: { cx: compact ? 200 : 280, cy: -25, r: compact ? 80 : 112 },
-    Person: { cx: 0, cy: compact ? -168 : -218, r: compact ? 110 : 168 },
-    Theme: { cx: 0, cy: compact ? 156 : 214, r: compact ? 88 : 126 },
-    Genre: { cx: compact ? -185 : -245, cy: compact ? 140 : 196, r: compact ? 60 : 82 },
-    Mood: { cx: compact ? 185 : 245, cy: compact ? 140 : 196, r: compact ? 58 : 78 },
-    Era: { cx: 0, cy: compact ? 228 : 300, r: 66 },
-  };
-  const cfg = typeGroups[type] || { cx: 0, cy: 0, r: 120 };
-  const angle = (idx / Math.max(1, count)) * Math.PI * 2 - Math.PI / 2;
-  const ring = count > 14 ? (idx % 2 === 0 ? cfg.r : cfg.r * 0.56) : cfg.r;
-  return {
-    x: cfg.cx + Math.cos(angle) * ring,
-    y: cfg.cy + Math.sin(angle) * ring,
-  };
+interface PlacedRect {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
 }
 
-function drawNodeGlyph(
+function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
-  type: EntityType,
   x: number,
   y: number,
+  w: number,
+  h: number,
   r: number
 ) {
+  const rad = Math.min(r, w / 2, h / 2);
   ctx.beginPath();
-  if (type === 'Theme' || type === 'Mood') {
-    // Crisp diamond for abstract semantic concepts
-    const d = r * 1.12;
-    ctx.moveTo(x, y - d);
-    ctx.lineTo(x + d, y);
-    ctx.lineTo(x, y + d);
-    ctx.lineTo(x - d, y);
-    ctx.closePath();
-  } else if (type === 'Genre' || type === 'Era') {
-    // Rounded square/hexagon-like badge for taxonomy nodes
-    const s = r * 0.94;
-    const rad = Math.max(2, s * 0.34);
-    ctx.roundRect(x - s, y - s, s * 2, s * 2, rad);
-  } else {
-    ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.moveTo(x + rad, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rad);
+  ctx.arcTo(x + w, y + h, x, y + h, rad);
+  ctx.arcTo(x, y + h, x, y, rad);
+  ctx.arcTo(x, y, x + w, y, rad);
+  ctx.closePath();
+}
+
+function quadPoint(
+  p0x: number,
+  p0y: number,
+  cpx: number,
+  cpy: number,
+  p1x: number,
+  p1y: number,
+  t: number
+) {
+  const mt = 1 - t;
+  return {
+    x: mt * mt * p0x + 2 * mt * t * cpx + t * t * p1x,
+    y: mt * mt * p0y + 2 * mt * t * cpy + t * t * p1y,
+  };
+}
+
+function quadTangent(
+  p0x: number,
+  p0y: number,
+  cpx: number,
+  cpy: number,
+  p1x: number,
+  p1y: number,
+  t: number
+) {
+  return {
+    dx: 2 * (1 - t) * (cpx - p0x) + 2 * t * (p1x - cpx),
+    dy: 2 * (1 - t) * (cpy - p0y) + 2 * t * (p1y - cpy),
+  };
+}
+
+function computeControlPoint(
+  sx: number,
+  sy: number,
+  tx: number,
+  ty: number,
+  curvature: number
+) {
+  const mx = (sx + tx) / 2;
+  const my = (sy + ty) / 2;
+  const dx = tx - sx;
+  const dy = ty - sy;
+  const len = Math.sqrt(dx * dx + dy * dy) || 1;
+  const nx = -dy / len;
+  const ny = dx / len;
+  const offset = Math.min(36, Math.max(8, len * 0.14)) * curvature;
+  return { cpx: mx + nx * offset, cpy: my + ny * offset };
+}
+
+function rectsOverlap(a: PlacedRect, b: PlacedRect, pad = 2) {
+  return !(
+    a.x2 + pad < b.x1 ||
+    a.x1 - pad > b.x2 ||
+    a.y2 + pad < b.y1 ||
+    a.y1 - pad > b.y2
+  );
+}
+
+function hashCurvature(edgeId: string, pairIdx: number, pairCount: number): number {
+  if (pairCount > 1) {
+    const step = 1.05;
+    return (pairIdx - (pairCount - 1) / 2) * step;
   }
+  let h = 0;
+  for (let i = 0; i < edgeId.length; i++) {
+    h = (h * 31 + edgeId.charCodeAt(i)) | 0;
+  }
+  return h % 2 === 0 ? 0.55 : -0.55;
 }
 
 export const GraphCanvas: React.FC<GraphCanvasProps> = ({
   data,
   visibleTypes,
-  onToggleType,
-  onSetVisibleTypes,
   selectedNodeId = null,
   highlightNodeIds = [],
   highlightEdgeIds = [],
   height = 520,
   compact = false,
-  defaultLayout = 'hierarchical',
+  showNodeCard = true,
   onSelectNode,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
-  const [hoveredLegendType, setHoveredLegendType] = useState<EntityType | null>(null);
-  const [layoutMode, setLayoutMode] = useState<LayoutMode>(defaultLayout);
-  const [localVisibleTypes, setLocalVisibleTypes] = useState<EntityType[]>(() =>
-    PRIMARY_ENTITY_ORDER.slice()
-  );
+  const [internalSelectedId, setInternalSelectedId] = useState<string | null>(null);
+  const [cardDismissedForId, setCardDismissedForId] = useState<string | null>(null);
+  const [localFocusMode, setLocalFocusMode] = useState(false);
+  const [mobileLegendOpen, setMobileLegendOpen] = useState(false);
   const [size, setSize] = useState({ width: 880, height });
-  const [replaySeed, setReplaySeed] = useState(0);
 
-  const isControlled = Array.isArray(visibleTypes);
-  const activeTypes = isControlled ? visibleTypes! : localVisibleTypes;
+  const isSelectionControlled = onSelectNode !== undefined;
+  const activeSelectedId = isSelectionControlled ? selectedNodeId : internalSelectedId;
+  const prefersReducedMotion = useRef(false);
 
-  // Entity types actually present in the provided graph data (ordered nicely)
-  const presentTypes = useMemo(() => {
-    const counts = new Map<EntityType, number>();
-    for (const n of data.nodes) {
-      counts.set(n.type, (counts.get(n.type) || 0) + 1);
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.matchMedia) {
+      prefersReducedMotion.current = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     }
-    return PRIMARY_ENTITY_ORDER.filter((t) => (counts.get(t) || 0) > 0).map((t) => ({
-      type: t,
-      count: counts.get(t) || 0,
-    }));
-  }, [data.nodes]);
+  }, []);
 
-  const activeTypeSet = useMemo(() => new Set(activeTypes), [activeTypes]);
-
-  const handleLegendToggle = (type: EntityType) => {
-    if (onToggleType) {
-      onToggleType(type);
-      return;
+  useEffect(() => {
+    // Re-open the floating card when parent selects a different node externally
+    if (selectedNodeId && selectedNodeId !== cardDismissedForId) {
+      setCardDismissedForId(null);
     }
-    setLocalVisibleTypes((prev) => {
-      const exists = prev.includes(type);
-      if (exists && prev.length === 1) return prev; // Keep at least 1 type visible
-      return exists ? prev.filter((t) => t !== type) : [...prev, type];
-    });
-  };
+  }, [selectedNodeId, cardDismissedForId]);
 
-  const handleShowAllTypes = () => {
-    const all = presentTypes.map((p) => p.type);
-    if (onSetVisibleTypes) {
-      onSetVisibleTypes(all);
-    } else {
-      setLocalVisibleTypes(all);
-    }
-  };
+  const activeSelectedNode = useMemo(() => {
+    if (!activeSelectedId) return null;
+    if (cardDismissedForId === activeSelectedId) return null;
+    return data.nodes.find((n) => n.id === activeSelectedId) || null;
+  }, [activeSelectedId, cardDismissedForId, data.nodes]);
 
-  const handleFocusCoreTypes = () => {
-    const subset = presentTypes
-      .map((p) => p.type)
-      .filter((t) => CORE_TYPES.includes(t));
-    const next = subset.length > 0 ? subset : presentTypes.map((p) => p.type);
-    if (onSetVisibleTypes) {
-      onSetVisibleTypes(next);
-    } else {
-      setLocalVisibleTypes(next);
-    }
-  };
-
-  // Camera transform & smooth target for eased zoom/reset
-  const defaultZoom = compact ? 0.84 : 0.82;
-  const camRef = useRef({ x: 0, y: 0, k: defaultZoom });
-  const targetCamRef = useRef<{ x: number; y: number; k: number } | null>(null);
+  // Camera transform & smooth easing target
+  const camRef = useRef<CamState>({ x: 0, y: 0, k: compact ? 0.9 : 0.86 });
+  const targetCamRef = useRef<CamState | null>(null);
   const simNodesRef = useRef<SimNode[]>([]);
   const simEdgesRef = useRef<RelationEdge[]>([]);
-  const hoveredPosRef = useRef<{ node: SimNode; sx: number; sy: number } | null>(null);
+  const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchRef = useRef<{
+    dist: number;
+    camK: number;
+    midWorldX: number;
+    midWorldY: number;
+  } | null>(null);
   const dragRef = useRef<{
     mode: 'none' | 'node' | 'pan';
     nodeId?: string;
@@ -264,28 +188,98 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
     origCamX: number;
     origCamY: number;
     moved: boolean;
-  }>({ mode: 'none', startX: 0, startY: 0, origCamX: 0, origCamY: 0, moved: false });
+    pointerType: string;
+  }>({
+    mode: 'none',
+    startX: 0,
+    startY: 0,
+    origCamX: 0,
+    origCamY: 0,
+    moved: false,
+    pointerType: 'mouse',
+  });
   const frameRef = useRef<number | null>(null);
   const alphaRef = useRef<number>(1.0);
-  const timeRef = useRef<number>(0);
+  const lastAutoFitKeyRef = useRef<string>('');
+  const lastExternalFocusRef = useRef<string | null>(null);
 
   const highlightNodeSet = useMemo(() => new Set(highlightNodeIds), [highlightNodeIds]);
   const highlightEdgeSet = useMemo(() => new Set(highlightEdgeIds), [highlightEdgeIds]);
+  const hasPathHighlight = highlightNodeSet.size > 0 || highlightEdgeSet.size > 0;
+  const canLocalFocus = hasPathHighlight || Boolean(activeSelectedId);
 
-  const prefersReducedMotion = useMemo(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return false;
-    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  }, []);
+  // Turn off local focus gracefully when nothing is selected or highlighted
+  useEffect(() => {
+    if (!canLocalFocus && localFocusMode) {
+      setLocalFocusMode(false);
+    }
+  }, [canLocalFocus, localFocusMode]);
 
-  // Filter nodes & edges by active visible types
-  const filtered = useMemo(() => {
-    const nodes = data.nodes.filter((n) => activeTypeSet.has(n.type));
+  // Base type filter
+  const baseFiltered = useMemo(() => {
+    const allowed = visibleTypes ? new Set(visibleTypes) : null;
+    const nodes = data.nodes.filter((n) => (!allowed ? true : allowed.has(n.type)));
     const nodeIds = new Set(nodes.map((n) => n.id));
     const edges = data.edges.filter((e) => nodeIds.has(e.source) && nodeIds.has(e.target));
     return { nodes, edges };
-  }, [data, activeTypeSet]);
+  }, [data, visibleTypes]);
 
-  // Observe container width
+  // Local subgraph filter (1-2 hop neighborhood or highlighted path only)
+  const filtered = useMemo(() => {
+    if (!localFocusMode || !canLocalFocus) return baseFiltered;
+
+    if (hasPathHighlight) {
+      const keepIds = new Set(highlightNodeIds);
+      const edges = baseFiltered.edges.filter(
+        (e) => highlightEdgeSet.has(e.id) || (keepIds.has(e.source) && keepIds.has(e.target))
+      );
+      const nodes = baseFiltered.nodes.filter((n) => keepIds.has(n.id));
+      return { nodes, edges };
+    }
+
+    if (activeSelectedId) {
+      const hop1 = new Set<string>([activeSelectedId]);
+      for (const e of baseFiltered.edges) {
+        if (e.source === activeSelectedId) hop1.add(e.target);
+        if (e.target === activeSelectedId) hop1.add(e.source);
+      }
+      const keepIds = new Set(hop1);
+      // Include selective 2-hop neighbors if neighborhood is compact enough
+      if (hop1.size <= 10) {
+        for (const e of baseFiltered.edges) {
+          if (keepIds.size >= 22) break;
+          if (hop1.has(e.source)) keepIds.add(e.target);
+          else if (hop1.has(e.target)) keepIds.add(e.source);
+        }
+      }
+      const nodes = baseFiltered.nodes.filter((n) => keepIds.has(n.id));
+      const nodeIds = new Set(nodes.map((n) => n.id));
+      const edges = baseFiltered.edges.filter((e) => nodeIds.has(e.source) && nodeIds.has(e.target));
+      return { nodes, edges };
+    }
+
+    return baseFiltered;
+  }, [baseFiltered, localFocusMode, canLocalFocus, hasPathHighlight, highlightNodeIds, highlightEdgeSet, activeSelectedId]);
+
+  // Parallel edge curve mapping so multiple edges between same pair fan out gracefully
+  const edgeCurveMap = useMemo(() => {
+    const groups = new Map<string, string[]>();
+    for (const e of filtered.edges) {
+      const key = e.source < e.target ? `${e.source}::${e.target}` : `${e.target}::${e.source}`;
+      const list = groups.get(key) || [];
+      list.push(e.id);
+      groups.set(key, list);
+    }
+    const out = new Map<string, number>();
+    for (const list of groups.values()) {
+      list.forEach((id, idx) => {
+        out.set(id, hashCurvature(id, idx, list.length));
+      });
+    }
+    return out;
+  }, [filtered.edges]);
+
+  // Observe container size
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -299,7 +293,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
     return () => ro.disconnect();
   }, [height]);
 
-  // Build layout targets & initialize simulation nodes smoothly
+  // Initialize radial-clustered layout by domain
   useEffect(() => {
     const degMap = new Map<string, number>();
     for (const e of filtered.edges) {
@@ -307,63 +301,140 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
       degMap.set(e.target, (degMap.get(e.target) || 0) + 1);
     }
 
+    const typeGroups: Record<EntityType, { cx: number; cy: number; r: number }> = {
+      Movie: { cx: 0, cy: 0, r: compact ? 115 : 160 },
+      Book: { cx: compact ? -205 : -295, cy: -25, r: compact ? 90 : 122 },
+      Music: { cx: compact ? 205 : 295, cy: -25, r: compact ? 85 : 118 },
+      Person: { cx: 0, cy: compact ? -175 : -230, r: compact ? 120 : 178 },
+      Theme: { cx: 0, cy: compact ? 165 : 228, r: compact ? 95 : 132 },
+      Genre: { cx: compact ? -185 : -260, cy: compact ? 150 : 205, r: compact ? 68 : 88 },
+      Mood: { cx: compact ? 185 : 260, cy: compact ? 150 : 205, r: compact ? 64 : 84 },
+      Era: { cx: 0, cy: compact ? 240 : 320, r: 72 },
+    };
+
     const grouped: Partial<Record<EntityType, EntityNode[]>> = {};
     for (const n of filtered.nodes) {
       if (!grouped[n.type]) grouped[n.type] = [];
       grouped[n.type]!.push(n);
     }
 
-    // Sort within each group by degree descending so key hubs anchor the center
-    for (const group of Object.values(grouped)) {
-      group.sort((a, b) => (degMap.get(b.id) || 0) - (degMap.get(a.id) || 0));
-    }
-
-    const existingMap = new Map<string, SimNode>();
+    const existingPos = new Map<string, { x: number; y: number }>();
     for (const prev of simNodesRef.current) {
-      existingMap.set(prev.id, prev);
+      existingPos.set(prev.id, { x: prev.x, y: prev.y });
     }
 
     const nextNodes: SimNode[] = [];
     for (const [typeKey, group] of Object.entries(grouped)) {
-      const t = typeKey as EntityType;
+      const cfg = typeGroups[typeKey as EntityType] || { cx: 0, cy: 0, r: 120 };
       const count = group.length;
       group.forEach((n, idx) => {
-        const target =
-          layoutMode === 'hierarchical'
-            ? computeTierTarget(t, idx, count, compact)
-            : computeRadialTarget(t, idx, count, compact);
-
-        const prev = existingMap.get(n.id);
-        const startX =
-          prev && replaySeed === 0
-            ? prev.x
-            : target.x + (Math.cos(idx * 2.1 + replaySeed) * 26);
-        const startY =
-          prev && replaySeed === 0
-            ? prev.y
-            : target.y + (layoutMode === 'hierarchical' ? -18 : Math.sin(idx * 2.1 + replaySeed) * 26);
-
+        const prev = existingPos.get(n.id);
+        const angle = (idx / Math.max(1, count)) * Math.PI * 2 - Math.PI / 2;
+        const ring = count > 14 ? (idx % 2 === 0 ? cfg.r : cfg.r * 0.56) : cfg.r;
         nextNodes.push({
           ...n,
-          x: prefersReducedMotion ? target.x : startX,
-          y: prefersReducedMotion ? target.y : startY,
+          x: prev ? prev.x : cfg.cx + Math.cos(angle) * ring,
+          y: prev ? prev.y : cfg.cy + Math.sin(angle) * ring,
           vx: 0,
           vy: 0,
           degree: degMap.get(n.id) || 0,
-          targetX: target.x,
-          targetY: target.y,
-          opacity: prev ? prev.opacity : prefersReducedMotion ? 1 : 0.05,
-          scale: prev ? prev.scale : prefersReducedMotion ? 1 : 0.65,
         });
       });
     }
 
     simNodesRef.current = nextNodes;
     simEdgesRef.current = filtered.edges;
-    alphaRef.current = prefersReducedMotion ? 0 : 1.0;
-  }, [filtered, compact, layoutMode, replaySeed, prefersReducedMotion]);
+    alphaRef.current = 0.85;
+  }, [filtered, compact]);
 
-  // Physics + Layered Canvas Render loop
+  // Smoothly fit a set of node IDs into the visible viewport
+  const fitNodes = useCallback(
+    (ids: string[], maxZoom = 1.42) => {
+      if (ids.length === 0) return;
+      const idSet = new Set(ids);
+      const targets = simNodesRef.current.filter((n) => idSet.has(n.id));
+      if (targets.length === 0) return;
+
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      for (const n of targets) {
+        minX = Math.min(minX, n.x);
+        maxX = Math.max(maxX, n.x);
+        minY = Math.min(minY, n.y);
+        maxY = Math.max(maxY, n.y);
+      }
+      const isMobile = size.width < 640;
+      const hasCard = showNodeCard && Boolean(activeSelectedNode);
+      const reserveRight = !isMobile && hasCard ? (compact ? 270 : 306) : 0;
+      const reserveBottom = isMobile && hasCard ? size.height * 0.44 : 0;
+
+      const availW = Math.max(160, size.width - reserveRight - 104);
+      const availH = Math.max(140, size.height - reserveBottom - 116);
+      const spanW = Math.max(140, maxX - minX + 90);
+      const spanH = Math.max(120, maxY - minY + 90);
+      const k = Math.max(0.45, Math.min(maxZoom, Math.min(availW / spanW, availH / spanH)));
+      const cx = (minX + maxX) / 2;
+      const cy = (minY + maxY) / 2;
+
+      targetCamRef.current = {
+        x: -cx * k - reserveRight / 2,
+        y: -cy * k - reserveBottom / 2,
+        k,
+      };
+    },
+    [size.width, size.height, showNodeCard, activeSelectedNode, compact]
+  );
+
+  // Smoothly fly camera to focus a single node (respecting right card on desktop / bottom sheet on mobile)
+  const flyToNode = useCallback(
+    (nodeId: string, zoom?: number) => {
+      const target = simNodesRef.current.find((n) => n.id === nodeId);
+      if (!target) return;
+      const isMobile = size.width < 640;
+      const nextK = Math.max(0.65, Math.min(1.6, zoom ?? Math.max(camRef.current.k, isMobile ? 1.05 : 1.02)));
+      const offsetX = !isMobile && showNodeCard ? (compact ? -110 : -132) : 0;
+      const offsetY = isMobile && showNodeCard ? -Math.min(105, size.height * 0.21) : 0;
+      targetCamRef.current = {
+        x: -target.x * nextK + offsetX,
+        y: -target.y * nextK + offsetY,
+        k: nextK,
+      };
+    },
+    [size.width, size.height, showNodeCard, compact]
+  );
+
+  // Auto-fit viewport whenever a new path highlight arrives
+  useEffect(() => {
+    const key = highlightNodeIds.join('|');
+    if (!key) {
+      lastAutoFitKeyRef.current = '';
+      return;
+    }
+    if (key === lastAutoFitKeyRef.current) return;
+    lastAutoFitKeyRef.current = key;
+    const timer = window.setTimeout(() => {
+      fitNodes(highlightNodeIds, 1.38);
+    }, 90);
+    return () => window.clearTimeout(timer);
+  }, [highlightNodeIds, fitNodes]);
+
+  // Smoothly fly when parent externally changes selectedNodeId (e.g., clicking Path Step Timeline)
+  useEffect(() => {
+    if (!selectedNodeId) {
+      lastExternalFocusRef.current = null;
+      return;
+    }
+    if (selectedNodeId === lastExternalFocusRef.current) return;
+    lastExternalFocusRef.current = selectedNodeId;
+    const timer = window.setTimeout(() => {
+      flyToNode(selectedNodeId);
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [selectedNodeId, flyToNode]);
+
+  // Physics + Apple-style Canvas Render loop
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -376,11 +447,83 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
     canvas.style.width = `${size.width}px`;
     canvas.style.height = `${size.height}px`;
 
+    const stepPhysics = () => {
+      const nodes = simNodesRef.current;
+      const edges = simEdgesRef.current;
+      const alpha = alphaRef.current;
+      if (alpha < 0.012 || nodes.length === 0) return;
+
+      const nodeIdx = new Map<string, SimNode>();
+      for (const n of nodes) nodeIdx.set(n.id, n);
+
+      const repulsion = localFocusMode ? 3200 : compact ? 1650 : 2350;
+      for (let i = 0; i < nodes.length; i++) {
+        const a = nodes[i];
+        a.vx += -a.x * (localFocusMode ? 0.008 : 0.0042) * alpha;
+        a.vy += -a.y * (localFocusMode ? 0.008 : 0.0042) * alpha;
+        for (let j = i + 1; j < nodes.length; j++) {
+          const b = nodes[j];
+          let dx = a.x - b.x;
+          let dy = a.y - b.y;
+          let distSq = dx * dx + dy * dy;
+          if (distSq < 1) {
+            dx = 0.5;
+            dy = 0.5;
+            distSq = 1;
+          }
+          if (distSq > 110000) continue;
+          const force = (repulsion / distSq) * alpha;
+          const dist = Math.sqrt(distSq);
+          const fx = (dx / dist) * force;
+          const fy = (dy / dist) * force;
+          a.vx += fx;
+          a.vy += fy;
+          b.vx -= fx;
+          b.vy -= fy;
+        }
+      }
+
+      for (const e of edges) {
+        const s = nodeIdx.get(e.source);
+        const t = nodeIdx.get(e.target);
+        if (!s || !t) continue;
+        const dx = t.x - s.x;
+        const dy = t.y - s.y;
+        const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+        const ideal = localFocusMode
+          ? 122
+          : RELATION_META[e.type]?.isCrossDomain
+            ? 138
+            : 100;
+        const pull = (dist - ideal) * 0.019 * alpha;
+        const fx = (dx / dist) * pull;
+        const fy = (dy / dist) * pull;
+        s.vx += fx;
+        s.vy += fy;
+        t.vx -= fx;
+        t.vy -= fy;
+      }
+
+      for (const n of nodes) {
+        if (dragRef.current.mode === 'node' && dragRef.current.nodeId === n.id) {
+          n.vx = 0;
+          n.vy = 0;
+          continue;
+        }
+        n.vx *= 0.78;
+        n.vy *= 0.78;
+        n.x += Math.max(-18, Math.min(18, n.vx));
+        n.y += Math.max(-18, Math.min(18, n.vy));
+      }
+
+      alphaRef.current *= 0.962;
+    };
+
     const stepCamera = () => {
       const target = targetCamRef.current;
       if (!target) return;
       const cam = camRef.current;
-      const ease = prefersReducedMotion ? 1 : 0.14;
+      const ease = prefersReducedMotion.current ? 1 : 0.14;
       cam.x += (target.x - cam.x) * ease;
       cam.y += (target.y - cam.y) * ease;
       cam.k += (target.k - cam.k) * ease;
@@ -396,103 +539,21 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
       }
     };
 
-    const stepPhysics = () => {
-      const nodes = simNodesRef.current;
-      const edges = simEdgesRef.current;
-      const alpha = alphaRef.current;
-
-      // Smooth fade-in and scale-in for newly visible nodes
-      for (const n of nodes) {
-        n.opacity += (1 - n.opacity) * (prefersReducedMotion ? 1 : 0.12);
-        n.scale += (1 - n.scale) * (prefersReducedMotion ? 1 : 0.14);
-      }
-
-      if (alpha < 0.01 || nodes.length === 0 || prefersReducedMotion) return;
-
-      const nodeIdx = new Map<string, SimNode>();
-      for (const n of nodes) nodeIdx.set(n.id, n);
-
-      const isHier = layoutMode === 'hierarchical';
-      const repulsion = isHier ? (compact ? 950 : 1250) : (compact ? 1600 : 2200);
-
-      for (let i = 0; i < nodes.length; i++) {
-        const a = nodes[i];
-        // Hierarchical spring tether keeps strata crisp while remaining organic
-        if (isHier) {
-          a.vx += (a.targetX - a.x) * 0.068 * alpha;
-          a.vy += (a.targetY - a.y) * 0.115 * alpha;
-        } else {
-          a.vx += (a.targetX - a.x) * 0.012 * alpha;
-          a.vy += (a.targetY - a.y) * 0.012 * alpha;
-          a.vx += -a.x * 0.003 * alpha;
-          a.vy += -a.y * 0.003 * alpha;
-        }
-
-        for (let j = i + 1; j < nodes.length; j++) {
-          const b = nodes[j];
-          let dx = a.x - b.x;
-          let dy = a.y - b.y;
-          let distSq = dx * dx + dy * dy;
-          if (distSq < 1) {
-            dx = 0.7;
-            dy = 0.7;
-            distSq = 1;
-          }
-          if (distSq > 72000) continue;
-          const force = (repulsion / distSq) * alpha;
-          const dist = Math.sqrt(distSq);
-          const fx = (dx / dist) * force;
-          const fy = (dy / dist) * force * (isHier ? 0.35 : 1);
-          a.vx += fx;
-          a.vy += fy;
-          b.vx -= fx;
-          b.vy -= fy;
-        }
-      }
-
-      for (const e of edges) {
-        const s = nodeIdx.get(e.source);
-        const t = nodeIdx.get(e.target);
-        if (!s || !t) continue;
-        const dx = t.x - s.x;
-        const dy = t.y - s.y;
-        const dist = Math.sqrt(dx * dx + dy * dy) || 1;
-        const ideal = RELATION_META[e.type]?.isCrossDomain ? 145 : 102;
-        const pull = (dist - ideal) * (isHier ? 0.0085 : 0.017) * alpha;
-        const fx = (dx / dist) * pull;
-        const fy = (dy / dist) * pull * (isHier ? 0.28 : 1);
-        s.vx += fx;
-        s.vy += fy;
-        t.vx -= fx;
-        t.vy -= fy;
-      }
-
-      for (const n of nodes) {
-        if (dragRef.current.mode === 'node' && dragRef.current.nodeId === n.id) {
-          n.vx = 0;
-          n.vy = 0;
-          continue;
-        }
-        n.vx *= 0.76;
-        n.vy *= 0.76;
-        n.x += Math.max(-18, Math.min(18, n.vx));
-        n.y += Math.max(-18, Math.min(18, n.vy));
-      }
-
-      alphaRef.current *= 0.962;
-    };
-
-    const draw = () => {
-      timeRef.current += 0.016;
-      stepCamera();
+    const draw = (now: number) => {
       stepPhysics();
+      stepCamera();
 
       const nodes = simNodesRef.current;
       const edges = simEdgesRef.current;
       const nodeMap = new Map<string, SimNode>();
       for (const n of nodes) nodeMap.set(n.id, n);
 
-      const focusId = hoveredId || selectedNodeId;
+      const nodeRadius = (n: SimNode) => {
+        const base = compact ? ENTITY_META[n.type].radius * 0.84 : ENTITY_META[n.type].radius;
+        return Math.min(22, base + Math.min(5, n.degree * 0.25));
+      };
+
+      const focusId = hoveredId || activeSelectedId;
       const neighborSet = new Set<string>();
       const focusEdgeSet = new Set<string>();
       if (focusId) {
@@ -506,37 +567,38 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         }
       }
 
-      const hasPathHighlight = highlightNodeSet.size > 0 || highlightEdgeSet.size > 0;
-      const hasLegendFocus = hoveredLegendType !== null;
-      const cam = camRef.current;
-
       ctx.save();
       ctx.scale(dpr, dpr);
       ctx.clearRect(0, 0, size.width, size.height);
 
-      // Soft architectural canvas surface with radial depth tint
-      const bgGrad = ctx.createRadialGradient(
-        size.width * 0.5,
-        size.height * 0.45,
-        30,
-        size.width * 0.5,
-        size.height * 0.45,
-        Math.max(size.width, size.height) * 0.7
+      // Apple light canvas surface + subtle radial spotlight
+      ctx.fillStyle = '#F5F5F7';
+      ctx.fillRect(0, 0, size.width, size.height);
+      const bgGlow = ctx.createRadialGradient(
+        size.width / 2,
+        size.height / 2,
+        24,
+        size.width / 2,
+        size.height / 2,
+        Math.max(size.width, size.height) * 0.65
       );
-      bgGrad.addColorStop(0, '#FFFFFF');
-      bgGrad.addColorStop(1, '#F3F5F9');
-      ctx.fillStyle = bgGrad;
+      bgGlow.addColorStop(0, 'rgba(255, 255, 255, 0.88)');
+      bgGlow.addColorStop(1, 'rgba(245, 245, 247, 0)');
+      ctx.fillStyle = bgGlow;
       ctx.fillRect(0, 0, size.width, size.height);
 
-      // Architectural dot grid
-      ctx.fillStyle = '#E2E7EF';
+      // Restrained architectural dot grid
+      const cam = camRef.current;
       const gridStep = 28 * cam.k;
-      if (gridStep >= 12) {
+      if (gridStep >= 13) {
+        ctx.fillStyle = 'rgba(29, 29, 31, 0.085)';
         const offX = ((size.width / 2 + cam.x) % gridStep + gridStep) % gridStep;
         const offY = ((size.height / 2 + cam.y) % gridStep + gridStep) % gridStep;
         for (let gx = offX; gx < size.width; gx += gridStep) {
           for (let gy = offY; gy < size.height; gy += gridStep) {
-            ctx.fillRect(gx, gy, 1.15, 1.15);
+            ctx.beginPath();
+            ctx.arc(gx, gy, 0.9, 0, Math.PI * 2);
+            ctx.fill();
           }
         }
       }
@@ -544,240 +606,320 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
       ctx.translate(size.width / 2 + cam.x, size.height / 2 + cam.y);
       ctx.scale(cam.k, cam.k);
 
-      // Hierarchical strata guide bands (gives instant structural hierarchy)
-      if (layoutMode === 'hierarchical') {
-        const s = compact ? 0.72 : 1;
-        const bandHalfW = compact ? 420 : 520;
-        HIERARCHY_TIERS.forEach((tier, idx) => {
-          const hasVisible = tier.types.some((t) =>
-            nodes.some((n) => n.type === t)
-          );
-          if (!hasVisible) return;
-          const cy = tier.yOffset * s;
-          const bandH = idx === 1 ? 156 * s : idx === 0 ? 110 * s : 78 * s;
+      // Collect edge label jobs to draw cleanly AFTER edges (above curves)
+      const edgeLabels: Array<{
+        x: number;
+        y: number;
+        text: string;
+        color: string;
+        borderColor: string;
+      }> = [];
 
-          // Whisper-quiet alternating band fill
-          if (idx === 1) {
-            ctx.fillStyle = 'rgba(43, 76, 126, 0.028)';
-            ctx.beginPath();
-            ctx.roundRect(-bandHalfW, cy - bandH / 2, bandHalfW * 2, bandH, 14);
-            ctx.fill();
-          }
+      // 1. Draw curved Bezier edges (background first, highlighted on top)
+      const normalEdges: RelationEdge[] = [];
+      const activeEdges: RelationEdge[] = [];
+      for (const e of edges) {
+        if (highlightEdgeSet.has(e.id) || focusEdgeSet.has(e.id)) activeEdges.push(e);
+        else normalEdges.push(e);
+      }
 
-          // Subtle horizontal dashed divider
-          if (idx > 0) {
+      const renderEdgeList = (list: RelationEdge[]) => {
+        for (const e of list) {
+          const s = nodeMap.get(e.source);
+          const t = nodeMap.get(e.target);
+          if (!s || !t) continue;
+
+          const isHighlightedEdge = highlightEdgeSet.has(e.id);
+          const isFocusEdge = focusEdgeSet.has(e.id);
+          const isDimmed =
+            (hasPathHighlight && !isHighlightedEdge) ||
+            (Boolean(focusId) && !hasPathHighlight && !isFocusEdge);
+
+          const curvature = edgeCurveMap.get(e.id) ?? 0.55;
+          const { cpx, cpy } = computeControlPoint(s.x, s.y, t.x, t.y, curvature);
+
+          // Soft ambient outer glow on highlighted path edges
+          if (isHighlightedEdge) {
             ctx.save();
-            ctx.setLineDash([4, 6]);
-            ctx.strokeStyle = 'rgba(148, 163, 184, 0.34)';
-            ctx.lineWidth = 1;
             ctx.beginPath();
-            ctx.moveTo(-bandHalfW, cy - bandH / 2 - 12 * s);
-            ctx.lineTo(bandHalfW, cy - bandH / 2 - 12 * s);
+            ctx.moveTo(s.x, s.y);
+            ctx.quadraticCurveTo(cpx, cpy, t.x, t.y);
+            ctx.strokeStyle = 'rgba(217, 83, 47, 0.22)';
+            ctx.lineWidth = 7.5;
+            ctx.lineCap = 'round';
+            ctx.stroke();
+            ctx.restore();
+          } else if (isFocusEdge && !hasPathHighlight) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.moveTo(s.x, s.y);
+            ctx.quadraticCurveTo(cpx, cpy, t.x, t.y);
+            ctx.strokeStyle = 'rgba(0, 113, 227, 0.16)';
+            ctx.lineWidth = 5;
+            ctx.lineCap = 'round';
             ctx.stroke();
             ctx.restore();
           }
 
-          // Quiet right-aligned tier label
-          if (!compact) {
-            ctx.save();
-            ctx.font = '500 10.5px "Noto Sans SC", sans-serif';
-            ctx.fillStyle = 'rgba(105, 117, 134, 0.72)';
-            ctx.textAlign = 'right';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(tier.label, bandHalfW - 14, cy - bandH / 2 + 16);
-            ctx.restore();
-          }
-        });
-      }
-
-      // Draw curved quadratic edges for cleaner separation & visual hierarchy
-      for (const e of edges) {
-        const s = nodeMap.get(e.source);
-        const t = nodeMap.get(e.target);
-        if (!s || !t) continue;
-
-        const isHighlightedEdge = highlightEdgeSet.has(e.id);
-        const isFocusEdge = focusEdgeSet.has(e.id);
-        const legendMatch =
-          hasLegendFocus &&
-          (s.type === hoveredLegendType || t.type === hoveredLegendType);
-
-        const isDimmed =
-          (hasLegendFocus && !legendMatch) ||
-          (hasPathHighlight && !isHighlightedEdge) ||
-          (focusId && !hasPathHighlight && !hasLegendFocus && !isFocusEdge);
-
-        // Compute gentle curve control point perpendicular to edge vector
-        const dx = t.x - s.x;
-        const dy = t.y - s.y;
-        const dist = Math.sqrt(dx * dx + dy * dy) || 1;
-        const curveSign = s.id < t.id ? 1 : -1;
-        const curveAmp = Math.min(28, dist * 0.09) * curveSign;
-        const cx = (s.x + t.x) / 2 - (dy / dist) * curveAmp;
-        const cy = (s.y + t.y) / 2 + (dx / dist) * curveAmp;
-
-        ctx.save();
-        ctx.beginPath();
-        ctx.moveTo(s.x, s.y);
-        ctx.quadraticCurveTo(cx, cy, t.x, t.y);
-
-        const edgeFade = Math.min(s.opacity, t.opacity);
-        if (isHighlightedEdge) {
-          ctx.strokeStyle = '#9E4B2F';
-          ctx.lineWidth = 2.6;
-          ctx.globalAlpha = 0.96 * edgeFade;
-        } else if (isFocusEdge || legendMatch) {
-          ctx.strokeStyle = legendMatch && !isFocusEdge ? ENTITY_META[hoveredLegendType!].color : '#2B4C7E';
-          ctx.lineWidth = isFocusEdge ? 1.9 : 1.5;
-          ctx.globalAlpha = (isFocusEdge ? 0.85 : 0.65) * edgeFade;
-        } else if (e.type === 'ADAPTED_FROM' || e.type === 'INSPIRED_BY') {
-          ctx.strokeStyle = '#1E6B52';
-          ctx.lineWidth = 1.25;
-          ctx.globalAlpha = (isDimmed ? 0.06 : 0.42) * edgeFade;
-        } else if (e.type === 'HAS_SOUNDTRACK') {
-          ctx.strokeStyle = '#9E4B2F';
-          ctx.lineWidth = 1.25;
-          ctx.globalAlpha = (isDimmed ? 0.06 : 0.42) * edgeFade;
-        } else {
-          ctx.strokeStyle = '#94A3B8';
-          ctx.lineWidth = 0.9;
-          ctx.globalAlpha = (isDimmed ? 0.04 : 0.22) * edgeFade;
-        }
-        ctx.stroke();
-
-        // Animated flow dash along highlighted path edges
-        if ((isHighlightedEdge || (isFocusEdge && !compact)) && !prefersReducedMotion) {
-          ctx.setLineDash([6, 10]);
-          ctx.lineDashOffset = -timeRef.current * (isHighlightedEdge ? 38 : 22);
-          ctx.strokeStyle = isHighlightedEdge ? '#FDE6DC' : '#DCE7F6';
-          ctx.lineWidth = isHighlightedEdge ? 1.6 : 1.05;
-          ctx.globalAlpha = isHighlightedEdge ? 0.9 : 0.65;
-          ctx.stroke();
-          ctx.setLineDash([]);
-        }
-
-        // Relation label pill on highlighted or selected-focus edges
-        if (isHighlightedEdge || (isFocusEdge && !compact && focusId === selectedNodeId)) {
-          // Point on quadratic Bézier at t = 0.5
-          const mx = 0.25 * s.x + 0.5 * cx + 0.25 * t.x;
-          const my = 0.25 * s.y + 0.5 * cy + 0.25 * t.y;
-          const label = RELATION_META[e.type]?.label || e.type;
-          ctx.globalAlpha = 1;
-          ctx.font = '500 10px "Noto Sans SC", sans-serif';
-          const tw = ctx.measureText(label).width;
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+          ctx.save();
           ctx.beginPath();
-          ctx.roundRect(mx - tw / 2 - 5, my - 8, tw + 10, 16, 4);
-          ctx.fill();
-          ctx.strokeStyle = isHighlightedEdge ? 'rgba(158, 75, 47, 0.35)' : 'rgba(43, 76, 126, 0.25)';
-          ctx.lineWidth = 0.8;
-          ctx.stroke();
-          ctx.fillStyle = isHighlightedEdge ? '#9E4B2F' : '#2B4C7E';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(label, mx, my);
-        }
-        ctx.restore();
-      }
+          ctx.moveTo(s.x, s.y);
+          ctx.quadraticCurveTo(cpx, cpy, t.x, t.y);
+          ctx.lineCap = 'round';
 
-      // Draw nodes with clear visual hierarchy (primary hubs > creators > semantics)
-      let activeHoverEntry: { node: SimNode; sx: number; sy: number } | null = null;
+          if (isHighlightedEdge) {
+            ctx.strokeStyle = '#D9532F';
+            ctx.lineWidth = 2.6;
+            ctx.globalAlpha = 0.96;
+          } else if (isFocusEdge) {
+            ctx.strokeStyle = '#0071E3';
+            ctx.lineWidth = 1.9;
+            ctx.globalAlpha = 0.88;
+          } else if (e.type === 'ADAPTED_FROM') {
+            ctx.strokeStyle = '#1E6B52';
+            ctx.lineWidth = 1.35;
+            ctx.globalAlpha = isDimmed ? 0.06 : 0.42;
+          } else if (e.type === 'HAS_SOUNDTRACK') {
+            ctx.strokeStyle = '#9E4B2F';
+            ctx.lineWidth = 1.35;
+            ctx.globalAlpha = isDimmed ? 0.06 : 0.42;
+          } else {
+            ctx.strokeStyle = '#8E8E93';
+            ctx.lineWidth = 0.95;
+            ctx.globalAlpha = isDimmed ? 0.05 : 0.22;
+          }
+          ctx.stroke();
+          ctx.restore();
+
+          // Directional arrowhead & flowing light pulse on highlighted / focused edges
+          if (isHighlightedEdge || (isFocusEdge && !hasPathHighlight)) {
+            const tr = nodeRadius(t);
+            const approxLen = Math.hypot(t.x - s.x, t.y - s.y) || 1;
+            const arrowT = Math.max(0.2, Math.min(0.92, 1 - (tr + 8) / approxLen));
+            const ap = quadPoint(s.x, s.y, cpx, cpy, t.x, t.y, arrowT);
+            const tan = quadTangent(s.x, s.y, cpx, cpy, t.x, t.y, arrowT);
+            const angle = Math.atan2(tan.dy, tan.dx);
+            const headLen = isHighlightedEdge ? 8 : 6.5;
+
+            ctx.save();
+            ctx.translate(ap.x, ap.y);
+            ctx.rotate(angle);
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(-headLen, -headLen * 0.56);
+            ctx.lineTo(-headLen * 0.72, 0);
+            ctx.lineTo(-headLen, headLen * 0.56);
+            ctx.closePath();
+            ctx.fillStyle = isHighlightedEdge ? '#D9532F' : '#0071E3';
+            ctx.globalAlpha = isHighlightedEdge ? 0.96 : 0.86;
+            ctx.fill();
+            ctx.restore();
+
+            // Flowing light-pulse particle along active path
+            if (!prefersReducedMotion.current) {
+              const speed = isHighlightedEdge ? 0.00055 : 0.00042;
+              const phase = ((now * speed + (isHighlightedEdge ? 0 : 0.35)) % 1 + 1) % 1;
+              const pt = quadPoint(s.x, s.y, cpx, cpy, t.x, t.y, phase);
+              const pulseColor = isHighlightedEdge ? 'rgba(255, 255, 255, 0.95)' : 'rgba(255, 255, 255, 0.9)';
+              const haloColor = isHighlightedEdge ? 'rgba(217, 83, 47, 0.55)' : 'rgba(0, 113, 227, 0.48)';
+
+              ctx.save();
+              ctx.beginPath();
+              ctx.arc(pt.x, pt.y, isHighlightedEdge ? 5.2 : 3.8, 0, Math.PI * 2);
+              ctx.fillStyle = haloColor;
+              ctx.fill();
+              ctx.beginPath();
+              ctx.arc(pt.x, pt.y, isHighlightedEdge ? 2.4 : 1.8, 0, Math.PI * 2);
+              ctx.fillStyle = pulseColor;
+              ctx.fill();
+              ctx.restore();
+            }
+          }
+
+          // Queue rounded pill relation labels for active edges
+          if (
+            isHighlightedEdge ||
+            (isFocusEdge && !hasPathHighlight && (localFocusMode || !compact || focusId === activeSelectedId))
+          ) {
+            const mp = quadPoint(s.x, s.y, cpx, cpy, t.x, t.y, 0.5);
+            const label = RELATION_META[e.type]?.label || e.type;
+            edgeLabels.push({
+              x: mp.x,
+              y: mp.y,
+              text: label,
+              color: isHighlightedEdge ? '#B83D1D' : '#0066CC',
+              borderColor: isHighlightedEdge ? 'rgba(217, 83, 47, 0.28)' : 'rgba(0, 113, 227, 0.22)',
+            });
+          }
+        }
+      };
+
+      renderEdgeList(normalEdges);
+      renderEdgeList(activeEdges);
+
+      // 2. Draw porcelain double-ring nodes
+      const labelCandidates: Array<{
+        n: SimNode;
+        r: number;
+        priority: number;
+        isStrong: boolean;
+      }> = [];
+
       for (const n of nodes) {
         const meta = ENTITY_META[n.type];
-        const baseR = compact ? meta.radius * 0.8 : meta.radius;
-        const r = Math.min(22, (baseR + Math.min(4.5, n.degree * 0.24)) * n.scale);
-        const isSelected = n.id === selectedNodeId;
+        const r = nodeRadius(n);
+        const isSelected = n.id === activeSelectedId;
         const isHovered = n.id === hoveredId;
         const isPathNode = highlightNodeSet.has(n.id);
-        const isLegendMatch = hasLegendFocus && n.type === hoveredLegendType;
         const isDimmed =
-          (hasLegendFocus && !isLegendMatch) ||
           (hasPathHighlight && !isPathNode) ||
-          (focusId && !hasPathHighlight && !hasLegendFocus && !neighborSet.has(n.id));
-
-        const isPrimaryWork = n.type === 'Movie' || n.type === 'Book' || n.type === 'Music';
+          (Boolean(focusId) && !hasPathHighlight && !neighborSet.has(n.id));
 
         ctx.save();
-        ctx.globalAlpha = (isDimmed ? 0.14 : 1) * n.opacity;
+        ctx.globalAlpha = isDimmed ? 0.16 : 1;
 
-        // Ambient halo on selected / hovered / path / legend-focused nodes
-        if (isSelected || isHovered || isPathNode || isLegendMatch) {
-          const pulse =
-            !prefersReducedMotion && (isSelected || isPathNode)
-              ? 1 + Math.sin(timeRef.current * 3.2) * 0.08
-              : 1;
-          drawNodeGlyph(ctx, n.type, n.x, n.y, (r + 6) * pulse);
+        // Ambient selection / path breathing halo
+        if (isSelected || isHovered || isPathNode) {
+          const pulse = prefersReducedMotion.current
+            ? 0
+            : Math.sin(now * 0.004) * 1.4;
+          ctx.beginPath();
+          ctx.arc(n.x, n.y, r + 6.5 + (isSelected ? pulse : 0), 0, Math.PI * 2);
           ctx.fillStyle = isPathNode
-            ? 'rgba(158, 75, 47, 0.16)'
-            : `${meta.color}24`;
+            ? 'rgba(217, 83, 47, 0.16)'
+            : 'rgba(0, 113, 227, 0.16)';
           ctx.fill();
         }
 
-        // Subtle elevation shadow for core works so hierarchy pops cleanly
-        if ((isPrimaryWork || isSelected || isHovered || isPathNode) && !isDimmed) {
-          ctx.shadowColor = 'rgba(15, 23, 42, 0.12)';
-          ctx.shadowBlur = isSelected || isHovered ? 12 : 6;
-          ctx.shadowOffsetY = 2;
-        }
+        // Porcelain surface with soft Apple drop shadow
+        ctx.shadowColor = isSelected || isPathNode
+          ? isPathNode
+            ? 'rgba(217, 83, 47, 0.28)'
+            : 'rgba(0, 113, 227, 0.28)'
+          : 'rgba(0, 0, 0, 0.09)';
+        ctx.shadowBlur = isSelected || isPathNode ? 14 : 9;
+        ctx.shadowOffsetY = 2;
 
-        drawNodeGlyph(ctx, n.type, n.x, n.y, r);
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
         ctx.fillStyle = isSelected || isPathNode ? meta.color : '#FFFFFF';
         ctx.fill();
 
+        // Clear shadow before crisp rings
         ctx.shadowColor = 'transparent';
-        ctx.lineWidth = isSelected || isPathNode || isHovered ? 2.4 : isPrimaryWork ? 1.9 : 1.4;
-        ctx.strokeStyle = meta.color;
+        ctx.lineWidth = isSelected ? 2.6 : isPathNode || isHovered ? 2.2 : 1.75;
+        ctx.strokeStyle = isSelected ? '#0071E3' : meta.color;
         ctx.stroke();
 
-        // Inner domain accent glyph for non-selected nodes
-        if (!isSelected && !isPathNode) {
-          drawNodeGlyph(ctx, n.type, n.x, n.y, Math.max(2.6, r * (isPrimaryWork ? 0.36 : 0.3)));
+        // Inner ring / center dot for layered porcelain feel
+        if (isSelected || isPathNode) {
+          ctx.beginPath();
+          ctx.arc(n.x, n.y, r - 3.2, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+        } else {
+          ctx.beginPath();
+          ctx.arc(n.x, n.y, Math.max(3.1, r * 0.36), 0, Math.PI * 2);
           ctx.fillStyle = meta.color;
           ctx.fill();
         }
 
-        // Crisp label rendering with subtle rounded backing
-        const showLabel =
-          !isDimmed &&
-          (isSelected ||
-            isHovered ||
-            isPathNode ||
-            isLegendMatch ||
-            (!compact && (isPrimaryWork || cam.k >= 0.78)) ||
-            (compact && isPrimaryWork));
-
-        if (showLabel && (cam.k >= 0.52 || isSelected || isHovered || isPathNode)) {
-          const shortName = n.name.length > 11 ? n.name.slice(0, 10) + '…' : n.name;
-          ctx.font =
-            isSelected || isPathNode || isHovered
-              ? '600 11.5px "Noto Sans SC", sans-serif'
-              : isPrimaryWork
-                ? '500 10.5px "Noto Sans SC", sans-serif'
-                : '400 10px "Noto Sans SC", sans-serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'top';
-          const ly = n.y + r + 5;
-          const tw = ctx.measureText(shortName).width;
-          ctx.fillStyle = 'rgba(255,255,255,0.92)';
-          ctx.beginPath();
-          ctx.roundRect(n.x - tw / 2 - 3.5, ly - 1.5, tw + 7, 15, 3);
-          ctx.fill();
-          ctx.fillStyle = isSelected || isPathNode || isHovered ? '#111827' : '#334155';
-          ctx.fillText(shortName, n.x, ly);
-        }
-
         ctx.restore();
 
-        if (isHovered) {
-          activeHoverEntry = {
-            node: n,
-            sx: size.width / 2 + cam.x + n.x * cam.k,
-            sy: size.height / 2 + cam.y + n.y * cam.k,
-          };
+        const shouldAttemptLabel =
+          !isDimmed || isSelected || isHovered || isPathNode;
+        if (shouldAttemptLabel && (cam.k >= 0.48 || isSelected || isHovered || isPathNode || localFocusMode)) {
+          const isPrimary = n.type === 'Movie' || n.type === 'Book' || n.type === 'Music';
+          const priority = isSelected
+            ? 100
+            : isHovered
+              ? 95
+              : isPathNode
+                ? 90
+                : neighborSet.has(n.id) && focusId
+                  ? 70
+                  : (isPrimary ? 40 : 20) + Math.min(18, n.degree);
+          labelCandidates.push({
+            n,
+            r,
+            priority,
+            isStrong: isSelected || isHovered || isPathNode,
+          });
         }
       }
 
-      hoveredPosRef.current = activeHoverEntry;
+      // 3. Draw rounded frosted edge relation pills
+      for (const el of edgeLabels) {
+        ctx.save();
+        ctx.font = '500 9.5px "Noto Sans SC", -apple-system, sans-serif';
+        const tw = ctx.measureText(el.text).width;
+        const pw = tw + 11;
+        const ph = 16;
+        const px = el.x - pw / 2;
+        const py = el.y - ph / 2;
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.06)';
+        ctx.shadowBlur = 6;
+        ctx.shadowOffsetY = 1;
+        drawRoundedRect(ctx, px, py, pw, ph, ph / 2);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+        ctx.fill();
+        ctx.shadowColor = 'transparent';
+        ctx.strokeStyle = el.borderColor;
+        ctx.lineWidth = 0.9;
+        ctx.stroke();
+        ctx.fillStyle = el.color;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(el.text, el.x, el.y + 0.5);
+        ctx.restore();
+      }
+
+      // 4. Draw anti-overlapping rounded frosted node pill labels
+      labelCandidates.sort((a, b) => b.priority - a.priority);
+      const placedRects: PlacedRect[] = [];
+      for (const item of labelCandidates) {
+        const { n, r, isStrong } = item;
+        const shortName = n.name.length > 13 ? n.name.slice(0, 12) + '…' : n.name;
+        ctx.font = isStrong
+          ? '600 11px "Noto Sans SC", -apple-system, sans-serif'
+          : '500 10.2px "Noto Sans SC", -apple-system, sans-serif';
+        const tw = ctx.measureText(shortName).width;
+        const pw = tw + 12;
+        const ph = isStrong ? 19 : 17;
+        const px = n.x - pw / 2;
+        const py = n.y + r + 5;
+        const rect: PlacedRect = { x1: px, y1: py, x2: px + pw, y2: py + ph };
+
+        // High-priority labels always win; low-priority labels skip if overlapping
+        if (!isStrong && placedRects.some((existing) => rectsOverlap(existing, rect, 2))) {
+          continue;
+        }
+        placedRects.push(rect);
+
+        ctx.save();
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.05)';
+        ctx.shadowBlur = 6;
+        ctx.shadowOffsetY = 1;
+        drawRoundedRect(ctx, px, py, pw, ph, ph / 2);
+        ctx.fillStyle = isStrong ? 'rgba(255, 255, 255, 0.96)' : 'rgba(255, 255, 255, 0.86)';
+        ctx.fill();
+        ctx.shadowColor = 'transparent';
+        ctx.strokeStyle = isStrong
+          ? n.id === activeSelectedId
+            ? 'rgba(0, 113, 227, 0.35)'
+            : 'rgba(217, 83, 47, 0.32)'
+          : 'rgba(0, 0, 0, 0.06)';
+        ctx.lineWidth = isStrong ? 1 : 0.7;
+        ctx.stroke();
+
+        ctx.fillStyle = isStrong ? '#1D1D1F' : '#3A3A3C';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(shortName, n.x, py + ph / 2 + 0.5);
+        ctx.restore();
+      }
+
       ctx.restore();
       frameRef.current = requestAnimationFrame(draw);
     };
@@ -786,17 +928,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
     return () => {
       if (frameRef.current) cancelAnimationFrame(frameRef.current);
     };
-  }, [
-    size,
-    selectedNodeId,
-    hoveredId,
-    hoveredLegendType,
-    highlightNodeSet,
-    highlightEdgeSet,
-    compact,
-    layoutMode,
-    prefersReducedMotion,
-  ]);
+  }, [size, activeSelectedId, hoveredId, highlightNodeSet, highlightEdgeSet, hasPathHighlight, compact, edgeCurveMap, localFocusMode]);
 
   const screenToWorld = (clientX: number, clientY: number) => {
     const rect = canvasRef.current!.getBoundingClientRect();
@@ -809,11 +941,13 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
     };
   };
 
-  const hitTest = (wx: number, wy: number): SimNode | null => {
+  const hitTest = (wx: number, wy: number, pointerType: string): SimNode | null => {
     const nodes = simNodesRef.current;
+    const pad = pointerType === 'touch' ? 18 : 7;
     for (let i = nodes.length - 1; i >= 0; i--) {
       const n = nodes[i];
-      const r = (compact ? ENTITY_META[n.type].radius * 0.85 : ENTITY_META[n.type].radius) + 6;
+      const baseR = compact ? ENTITY_META[n.type].radius * 0.85 : ENTITY_META[n.type].radius;
+      const r = baseR + pad;
       const dx = wx - n.x;
       const dy = wy - n.y;
       if (dx * dx + dy * dy <= r * r) return n;
@@ -823,9 +957,29 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     targetCamRef.current = null;
-    const { x, y } = screenToWorld(e.clientX, e.clientY);
-    const hit = hitTest(x, y);
     e.currentTarget.setPointerCapture(e.pointerId);
+    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    // Start two-finger pinch-to-zoom when second finger touches down
+    if (activePointersRef.current.size === 2) {
+      const pts = Array.from(activePointersRef.current.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+      const midX = (pts[0].x + pts[1].x) / 2;
+      const midY = (pts[0].y + pts[1].y) / 2;
+      const worldMid = screenToWorld(midX, midY);
+      pinchRef.current = {
+        dist,
+        camK: camRef.current.k,
+        midWorldX: worldMid.x,
+        midWorldY: worldMid.y,
+      };
+      dragRef.current.mode = 'none';
+      dragRef.current.moved = true;
+      return;
+    }
+
+    const { x, y } = screenToWorld(e.clientX, e.clientY);
+    const hit = hitTest(x, y, e.pointerType);
     if (hit) {
       dragRef.current = {
         mode: 'node',
@@ -835,6 +989,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         origCamX: camRef.current.x,
         origCamY: camRef.current.y,
         moved: false,
+        pointerType: e.pointerType,
       };
     } else {
       dragRef.current = {
@@ -844,46 +999,136 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         origCamX: camRef.current.x,
         origCamY: camRef.current.y,
         moved: false,
+        pointerType: e.pointerType,
       };
     }
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const d = dragRef.current;
-    if (d.mode === 'none') {
-      const { x, y } = screenToWorld(e.clientX, e.clientY);
-      const hit = hitTest(x, y);
-      setHoveredId(hit ? hit.id : null);
+    if (activePointersRef.current.has(e.pointerId)) {
+      activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+
+    // Pinch-to-zoom anchored at midpoint
+    if (activePointersRef.current.size === 2 && pinchRef.current) {
+      const pts = Array.from(activePointersRef.current.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+      const midX = (pts[0].x + pts[1].x) / 2;
+      const midY = (pts[0].y + pts[1].y) / 2;
+      const rect = canvasRef.current!.getBoundingClientRect();
+      const sx = midX - rect.left;
+      const sy = midY - rect.top;
+
+      const nextK = Math.max(0.35, Math.min(2.6, pinchRef.current.camK * (dist / pinchRef.current.dist)));
+      camRef.current.k = nextK;
+      camRef.current.x = sx - size.width / 2 - pinchRef.current.midWorldX * nextK;
+      camRef.current.y = sy - size.height / 2 - pinchRef.current.midWorldY * nextK;
       return;
     }
+
+    const d = dragRef.current;
+    if (d.mode === 'none') {
+      if (e.pointerType !== 'touch') {
+        const { x, y } = screenToWorld(e.clientX, e.clientY);
+        const hit = hitTest(x, y, e.pointerType);
+        setHoveredId(hit ? hit.id : null);
+      }
+      return;
+    }
+
     const dx = e.clientX - d.startX;
     const dy = e.clientY - d.startY;
-    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) d.moved = true;
+    const moveThreshold = d.pointerType === 'touch' ? 7 : 3;
+    if (Math.abs(dx) > moveThreshold || Math.abs(dy) > moveThreshold) d.moved = true;
 
     if (d.mode === 'pan') {
       camRef.current.x = d.origCamX + dx;
       camRef.current.y = d.origCamY + dy;
-    } else if (d.mode === 'node' && d.nodeId) {
+    } else if (d.mode === 'node' && d.nodeId && d.moved) {
       const world = screenToWorld(e.clientX, e.clientY);
       const target = simNodesRef.current.find((n) => n.id === d.nodeId);
       if (target) {
         target.x = world.x;
         target.y = world.y;
-        target.targetX = world.x;
-        target.targetY = world.y;
         alphaRef.current = Math.max(alphaRef.current, 0.25);
       }
     }
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const wasPinching = pinchRef.current !== null;
+    activePointersRef.current.delete(e.pointerId);
+    if (activePointersRef.current.size < 2) {
+      pinchRef.current = null;
+    }
+    if (wasPinching) {
+      dragRef.current.mode = 'none';
+      return;
+    }
+
     const d = dragRef.current;
-    if (!d.moved && onSelectNode) {
+    if (!d.moved) {
       const { x, y } = screenToWorld(e.clientX, e.clientY);
-      const hit = hitTest(x, y);
-      onSelectNode(hit ? data.nodes.find((n) => n.id === hit.id) || null : null);
+      const hit = hitTest(x, y, e.pointerType);
+      const nextNode = hit ? data.nodes.find((n) => n.id === hit.id) || null : null;
+      setCardDismissedForId(null);
+      setMobileLegendOpen(false);
+      if (isSelectionControlled && onSelectNode) {
+        onSelectNode(nextNode);
+      } else {
+        setInternalSelectedId(nextNode ? nextNode.id : null);
+      }
+      if (nextNode) {
+        flyToNode(nextNode.id);
+      }
     }
     dragRef.current.mode = 'none';
+  };
+
+  const handlePointerCancel = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    activePointersRef.current.delete(e.pointerId);
+    if (activePointersRef.current.size < 2) pinchRef.current = null;
+    dragRef.current.mode = 'none';
+  };
+
+  const handleCloseCard = () => {
+    if (activeSelectedId) setCardDismissedForId(activeSelectedId);
+    if (isSelectionControlled && onSelectNode) {
+      onSelectNode(null);
+    } else {
+      setInternalSelectedId(null);
+    }
+  };
+
+  const handleFocusRelatedNode = (target: EntityNode) => {
+    setCardDismissedForId(null);
+    if (isSelectionControlled && onSelectNode) {
+      onSelectNode(target);
+    } else {
+      setInternalSelectedId(target.id);
+    }
+    flyToNode(target.id);
+  };
+
+  const handleToggleLocalFocus = () => {
+    setLocalFocusMode((prev) => {
+      const next = !prev;
+      window.setTimeout(() => {
+        if (next && hasPathHighlight) {
+          fitNodes(highlightNodeIds, 1.38);
+        } else if (next && activeSelectedId) {
+          const ids = [activeSelectedId];
+          for (const e of baseFiltered.edges) {
+            if (e.source === activeSelectedId) ids.push(e.target);
+            if (e.target === activeSelectedId) ids.push(e.source);
+          }
+          fitNodes(ids, 1.25);
+        } else {
+          targetCamRef.current = { x: 0, y: 0, k: compact ? 0.9 : 0.86 };
+        }
+      }, 60);
+      return next;
+    });
   };
 
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
@@ -894,244 +1139,178 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
   };
 
   const zoomBy = (factor: number) => {
-    const current = targetCamRef.current || camRef.current;
+    const cam = camRef.current;
     targetCamRef.current = {
-      x: current.x,
-      y: current.y,
-      k: Math.max(0.35, Math.min(2.6, current.k * factor)),
+      x: cam.x,
+      y: cam.y,
+      k: Math.max(0.35, Math.min(2.6, cam.k * factor)),
     };
   };
 
   const resetView = () => {
-    targetCamRef.current = { x: 0, y: 0, k: defaultZoom };
-    alphaRef.current = 0.7;
+    if (hasPathHighlight && localFocusMode) {
+      fitNodes(highlightNodeIds, 1.38);
+    } else {
+      targetCamRef.current = { x: 0, y: 0, k: compact ? 0.9 : 0.86 };
+    }
+    alphaRef.current = 0.55;
   };
-
-  const replayLayout = () => {
-    setReplaySeed((s) => s + 1);
-    targetCamRef.current = { x: 0, y: 0, k: defaultZoom };
-  };
-
-  const hoveredNodeData = useMemo(() => {
-    if (!hoveredId) return null;
-    return simNodesRef.current.find((n) => n.id === hoveredId) || null;
-  }, [hoveredId]);
-
-  const someHidden = presentTypes.some((p) => !activeTypeSet.has(p.type));
 
   return (
     <div
       ref={containerRef}
-      className="relative w-full overflow-hidden border border-[#E3E7ED] bg-[#FAFBFD] rounded-xl select-none"
-      style={{ height, boxShadow: 'var(--shadow-card)' }}
+      className="relative w-full overflow-hidden border border-black/[0.06] bg-[#F5F5F7] rounded-[22px] select-none"
+      style={{ height }}
     >
       <canvas
         ref={canvasRef}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
         onPointerLeave={() => {
           dragRef.current.mode = 'none';
           setHoveredId(null);
         }}
         onWheel={handleWheel}
-        className={`w-full h-full block ${hoveredId ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'}`}
+        className={`w-full h-full block touch-none ${
+          hoveredId ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'
+        }`}
       />
 
-      {/* Top-Left Live Metrics & Layout Mode Toggle */}
-      <div className="absolute left-3 top-3 flex flex-wrap items-center gap-2">
-        <div className="pointer-events-none bg-white/92 backdrop-blur-sm border border-[#E3E7ED] rounded-lg px-2.5 py-1.5 text-[11px] text-[#5A6577] tabular-nums">
-          节点 <span className="font-medium text-[#111827]">{filtered.nodes.length}</span>
-          {' · '}关系 <span className="font-medium text-[#111827]">{filtered.edges.length}</span>
-          {highlightEdgeSet.size > 0 && (
-            <span className="text-[#9E4B2F] font-medium">
-              {' · '}高亮路径 {highlightEdgeSet.size}
-            </span>
-          )}
-        </div>
-
-        <div className="inline-flex items-center p-0.5 bg-white/92 backdrop-blur-sm border border-[#E3E7ED] rounded-lg text-[11px]">
-          <button
-            type="button"
-            onClick={() => {
-              setLayoutMode('hierarchical');
-              setReplaySeed((s) => s + 1);
-            }}
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md transition-colors whitespace-nowrap ${
-              layoutMode === 'hierarchical'
-                ? 'bg-[#EEF3F9] text-[#2B4C7E] font-medium'
-                : 'text-[#697586] hover:text-[#111827]'
-            }`}
-            title="切换为层级力导向布局"
-          >
-            <Layers className="w-3 h-3" />
-            层级
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setLayoutMode('force');
-              setReplaySeed((s) => s + 1);
-            }}
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md transition-colors whitespace-nowrap ${
-              layoutMode === 'force'
-                ? 'bg-[#EEF3F9] text-[#2B4C7E] font-medium'
-                : 'text-[#697586] hover:text-[#111827]'
-            }`}
-            title="切换为自由聚簇力导向布局"
-          >
-            <GitFork className="w-3 h-3" />
-            力导
-          </button>
-        </div>
+      {/* Top-left subtle counter pill */}
+      <div className="pointer-events-none absolute left-3 top-3 flex items-center gap-1.5 bg-white/82 backdrop-blur-xl border border-black/[0.06] rounded-full px-3 py-1 text-[11px] text-[#515154] tabular-nums shadow-[0_2px_12px_-6px_rgba(0,0,0,0.12)]">
+        <span>节点 {filtered.nodes.length}</span>
+        <span aria-hidden="true" className="text-[#AEAEB2]">·</span>
+        <span>关系 {filtered.edges.length}</span>
+        {highlightEdgeSet.size > 0 && (
+          <>
+            <span aria-hidden="true" className="text-[#AEAEB2]">·</span>
+            <span className="text-[#D9532F] font-medium">路径边 {highlightEdgeSet.size}</span>
+          </>
+        )}
       </div>
 
-      {/* Top-Right Compact Interaction Hint */}
-      {!compact && (
-        <div className="pointer-events-none absolute right-3 top-3 hidden md:block bg-white/88 backdrop-blur-sm border border-[#E3E7ED] rounded-lg px-2.5 py-1.5 text-[11px] text-[#697586]">
-          点击下方图例可显隐节点 · 悬停高亮同类 · 拖拽节点重排
-        </div>
-      )}
-
-      {/* Subtle Floating Hover Card */}
-      {hoveredNodeData && hoveredPosRef.current && (
-        <div
-          className="pointer-events-none absolute z-20 bg-white/96 backdrop-blur-md border border-[#DCE1E9] rounded-lg px-3 py-2 text-[11.5px] max-w-[220px]"
-          style={{
-            left: Math.min(size.width - 232, Math.max(12, hoveredPosRef.current.sx + 16)),
-            top: Math.max(46, Math.min(height - 96, hoveredPosRef.current.sy - 20)),
-            boxShadow: 'var(--shadow-float)',
-          }}
-        >
-          <div className="flex items-baseline justify-between gap-2">
-            <span
-              className="text-[10.5px] font-medium"
-              style={{ color: ENTITY_META[hoveredNodeData.type].color }}
-            >
-              {ENTITY_META[hoveredNodeData.type].label}
+      {/* Top-right focus toggle + desktop interaction hint */}
+      <div className="absolute right-3 top-3 flex items-center gap-1.5">
+        {canLocalFocus && (
+          <button
+            type="button"
+            onClick={handleToggleLocalFocus}
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium backdrop-blur-xl border transition-all shadow-[0_2px_12px_-6px_rgba(0,0,0,0.12)] ${
+              localFocusMode
+                ? 'bg-[#0071E3] text-white border-[#0071E3] hover:bg-[#0077ED]'
+                : 'bg-white/86 text-[#1D1D1F] border-black/[0.08] hover:bg-white'
+            }`}
+          >
+            <Focus className="w-3 h-3" />
+            <span>
+              {localFocusMode
+                ? hasPathHighlight
+                  ? '显示全图'
+                  : '退出聚焦'
+                : hasPathHighlight
+                  ? '仅看路径'
+                  : '仅看周边'}
             </span>
-            <span className="text-[10.5px] text-[#697586] tabular-nums">
-              度 {hoveredNodeData.degree}
-            </span>
-          </div>
-          <div className="font-semibold text-[#111827] truncate mt-0.5">
-            {hoveredNodeData.name}
-          </div>
-          <div className="text-[10.5px] text-[#5A6577] tabular-nums mt-0.5">
-            {[
-              hoveredNodeData.year ? `${hoveredNodeData.year}` : null,
-              hoveredNodeData.rating ? `${hoveredNodeData.rating.toFixed(1)} 分` : null,
-              hoveredNodeData.country || hoveredNodeData.role || null,
-            ]
-              .filter(Boolean)
-              .join(' · ') || '语义关联节点'}
-          </div>
-        </div>
-      )}
-
-      {/* Interactive Entity Type Legend & Filter Switches */}
-      <div className="absolute left-3 right-3 sm:right-auto bottom-3 flex flex-wrap items-center gap-1 bg-white/94 backdrop-blur-sm border border-[#E3E7ED] rounded-lg px-2 py-1.5 text-[11px] max-w-[calc(100%-156px)]"
-        style={{ boxShadow: '0 2px 10px -4px rgba(15, 23, 42, 0.08)' }}
-      >
-        {presentTypes.map(({ type, count }) => {
-          const meta = ENTITY_META[type];
-          const active = activeTypeSet.has(type);
-          const isShapeSquare = type === 'Genre' || type === 'Era';
-          const isDiamond = type === 'Theme' || type === 'Mood';
-          return (
-            <button
-              key={type}
-              type="button"
-              onClick={() => handleLegendToggle(type)}
-              onMouseEnter={() => active && setHoveredLegendType(type)}
-              onMouseLeave={() => setHoveredLegendType(null)}
-              title={active ? `点击隐藏「${meta.label}」节点` : `点击显示「${meta.label}」节点`}
-              className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md transition-colors whitespace-nowrap ${
-                active
-                  ? hoveredLegendType === type
-                    ? 'bg-[#EEF3F9] text-[#111827]'
-                    : 'text-[#334155] hover:bg-[#F3F5F8]'
-                  : 'text-[#9AA4B2] line-through hover:bg-[#F3F5F8] hover:text-[#697586]'
-              }`}
-            >
-              <span
-                className={`w-2.5 h-2.5 shrink-0 border-2 bg-white transition-opacity ${
-                  isDiamond
-                    ? 'rotate-45 rounded-[1px]'
-                    : isShapeSquare
-                      ? 'rounded-[3px]'
-                      : 'rounded-full'
-                } ${active ? 'opacity-100' : 'opacity-35'}`}
-                style={{ borderColor: meta.color }}
-                aria-hidden="true"
-              />
-              <span>{meta.label}</span>
-              <span className="font-mono text-[10px] text-[#697586] tabular-nums">{count}</span>
-            </button>
-          );
-        })}
-
-        {presentTypes.length > 3 && (
-          <div className="flex items-center gap-1 pl-1 ml-0.5 border-l border-[#E3E7ED]">
-            {someHidden ? (
-              <button
-                type="button"
-                onClick={handleShowAllTypes}
-                className="px-1.5 py-0.5 text-[10.5px] font-medium text-[#2B4C7E] hover:underline whitespace-nowrap"
-              >
-                全显
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleFocusCoreTypes}
-                className="px-1.5 py-0.5 text-[10.5px] text-[#5A6577] hover:text-[#111827] hover:underline whitespace-nowrap"
-              >
-                核心域
-              </button>
-            )}
+          </button>
+        )}
+        {!compact && !activeSelectedNode && (
+          <div className="pointer-events-none hidden md:flex items-center gap-1.5 bg-white/82 backdrop-blur-xl border border-black/[0.06] rounded-full px-3 py-1 text-[11px] text-[#6E6E73] shadow-[0_2px_12px_-6px_rgba(0,0,0,0.12)]">
+            <Maximize2 className="w-3 h-3" />
+            <span>滚轮/双指缩放 · 拖拽平移 · 点击查看详情</span>
           </div>
         )}
       </div>
 
-      {/* Camera & Replay Animation Controls */}
-      <div
-        className="absolute right-3 bottom-3 flex items-center gap-0.5 bg-white/94 backdrop-blur-sm border border-[#E3E7ED] rounded-lg p-1"
-        style={{ boxShadow: '0 2px 10px -4px rgba(15, 23, 42, 0.08)' }}
-      >
+      {/* Desktop inline frosted legend */}
+      <div className="pointer-events-none hidden sm:flex absolute left-3 bottom-3 flex-wrap items-center gap-x-3 gap-y-1 bg-white/84 backdrop-blur-xl border border-black/[0.06] rounded-full px-3.5 py-1.5 text-[11px] text-[#515154] shadow-[0_4px_16px_-8px_rgba(0,0,0,0.14)]">
+        {(['Movie', 'Book', 'Music', 'Person', 'Theme', 'Genre'] as EntityType[]).map((t) => (
+          <span key={t} className="inline-flex items-center gap-1.5 whitespace-nowrap">
+            <span
+              className="w-2.5 h-2.5 rounded-full border-2 bg-white"
+              style={{ borderColor: ENTITY_META[t].color }}
+            />
+            {ENTITY_META[t].label}
+          </span>
+        ))}
+      </div>
+
+      {/* Mobile collapsible legend pill (keeps graph clear!) */}
+      <div className="sm:hidden absolute left-3 bottom-3 z-20">
+        {mobileLegendOpen && (
+          <div
+            className="mb-2 grid grid-cols-3 gap-x-3 gap-y-1.5 bg-white/90 backdrop-blur-2xl border border-black/[0.08] rounded-[16px] px-3 py-2.5 text-[11px] text-[#1D1D1F]"
+            style={{ boxShadow: '0 12px 28px -12px rgba(0,0,0,0.2)' }}
+          >
+            {(['Movie', 'Book', 'Music', 'Person', 'Theme', 'Genre'] as EntityType[]).map((t) => (
+              <span key={t} className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <span
+                  className="w-2.5 h-2.5 rounded-full border-2 bg-white shrink-0"
+                  style={{ borderColor: ENTITY_META[t].color }}
+                />
+                {ENTITY_META[t].label}
+              </span>
+            ))}
+          </div>
+        )}
         <button
           type="button"
-          onClick={replayLayout}
-          title="重播层级力导向动画"
-          className="p-1.5 text-[#4B5565] hover:text-[#2B4C7E] hover:bg-[#EEF3F9] rounded-md transition-colors"
+          onClick={() => setMobileLegendOpen((v) => !v)}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-medium backdrop-blur-xl border shadow-[0_4px_16px_-8px_rgba(0,0,0,0.16)] transition-colors ${
+            mobileLegendOpen
+              ? 'bg-[#1D1D1F] text-white border-[#1D1D1F]'
+              : 'bg-white/88 text-[#1D1D1F] border-black/[0.08]'
+          }`}
         >
-          <Play className="w-3.5 h-3.5" />
+          <Layers className="w-3.5 h-3.5" />
+          <span>图例</span>
         </button>
+      </div>
+
+      {/* Camera controls */}
+      <div className="absolute right-3 bottom-3 z-20 flex items-center gap-0.5 bg-white/86 backdrop-blur-xl border border-black/[0.06] rounded-full p-1 shadow-[0_4px_16px_-8px_rgba(0,0,0,0.14)]">
         <button
           type="button"
-          onClick={() => zoomBy(1.18)}
+          onClick={() => zoomBy(1.2)}
           title="放大图谱"
-          className="p-1.5 text-[#4B5565] hover:text-[#111827] hover:bg-[#F3F5F8] rounded-md transition-colors"
+          aria-label="放大图谱"
+          className="p-1.5 text-[#515154] hover:text-[#1D1D1F] hover:bg-black/[0.05] rounded-full transition-colors"
         >
           <Plus className="w-3.5 h-3.5" />
         </button>
         <button
           type="button"
-          onClick={() => zoomBy(0.84)}
+          onClick={() => zoomBy(0.83)}
           title="缩小图谱"
-          className="p-1.5 text-[#4B5565] hover:text-[#111827] hover:bg-[#F3F5F8] rounded-md transition-colors"
+          aria-label="缩小图谱"
+          className="p-1.5 text-[#515154] hover:text-[#1D1D1F] hover:bg-black/[0.05] rounded-full transition-colors"
         >
           <Minus className="w-3.5 h-3.5" />
         </button>
         <button
           type="button"
           onClick={resetView}
-          title="重置视角"
-          className="p-1.5 text-[#4B5565] hover:text-[#111827] hover:bg-[#F3F5F8] rounded-md transition-colors"
+          title={hasPathHighlight ? '聚焦到当前路径' : '重置视角'}
+          aria-label={hasPathHighlight ? '聚焦到当前路径' : '重置视角'}
+          className="p-1.5 text-[#515154] hover:text-[#1D1D1F] hover:bg-black/[0.05] rounded-full transition-colors"
         >
           <RotateCcw className="w-3.5 h-3.5" />
         </button>
       </div>
+
+      {/* Responsive Frosted Node Inspector (Desktop right card / Mobile bottom sheet) */}
+      {showNodeCard && (
+        <GraphNodePopover
+          node={activeSelectedNode}
+          data={data}
+          compact={compact}
+          localFocusActive={localFocusMode}
+          onToggleLocalFocus={canLocalFocus ? handleToggleLocalFocus : undefined}
+          onClose={handleCloseCard}
+          onFocusNode={handleFocusRelatedNode}
+        />
+      )}
     </div>
   );
 };

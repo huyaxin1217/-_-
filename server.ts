@@ -33,7 +33,7 @@ const ALLOWED_RELATIONS = [
   'ACTED_IN',
 ];
 
-type EnrichProvider = 'Wikidata公开库' | 'OpenLibrary公开库' | 'DeepSeek兜底';
+type EnrichProvider = 'Wikidata公开库' | 'OpenLibrary公开库' | 'MusicBrainz公开库' | 'DeepSeek兜底';
 
 interface GroundedSource {
   url: string;
@@ -273,7 +273,9 @@ const WD_BOOK_TYPES = new Set([
   'Q7725634', 'Q571', 'Q8261', 'Q49084', 'Q47461344', 'Q1004', 'Q21198342', 'Q747381', 'Q1667921', 'Q25379',
 ]);
 const WD_MUSIC_TYPES = new Set([
-  'Q7302866', 'Q7366', 'Q105543609', 'Q207628', 'Q482994', 'Q134556', 'Q2188189', 'Q2467461', 'Q217787', 'Q169930', 'Q7366',
+  'Q7302866', 'Q7366', 'Q105543609', 'Q207628', 'Q482994', 'Q134556', 'Q2188189', 'Q2467461',
+  'Q217787', 'Q169930', 'Q208569', 'Q193977', 'Q1350189', 'Q1920219', 'Q55850593', 'Q1848431',
+  'Q1706163', 'Q2031291',
 ]);
 const WD_PERSON_TYPES = new Set(['Q5']);
 
@@ -354,7 +356,7 @@ function classifyWikidataEntity(ent: WikidataEntity): 'Movie' | 'Book' | 'Music'
   const desc = (getWdDesc(ent) || '').toLowerCase();
   if (/电影|影片|film|movie|动画片|纪录片|电视剧/.test(desc)) return 'Movie';
   if (/小说|书籍|图书|文学|漫画|novel|book|manga|short story/.test(desc)) return 'Book';
-  if (/歌曲|专辑|单曲|配乐|原声|音乐|song|album|soundtrack|score|single/.test(desc)) return 'Music';
+  if (/歌曲|专辑|单曲|配乐|原声|音乐|乐曲|钢琴曲|交响曲|插曲|主题曲|片尾曲|song|album|soundtrack|score|single|track|recording|composition|symphony|prelude|nocturne|\bost\b/.test(desc)) return 'Music';
   if (/导演|演员|作家|作曲|歌手|音乐家|director|actor|writer|composer|author|novelist|singer/.test(desc)) return 'Person';
   return null;
 }
@@ -526,7 +528,8 @@ async function queryWikidataById(qid: string, typeHint: string): Promise<Enriche
 interface RemoteEntityCandidate {
   id: string;
   wikidataId?: string;
-  source: 'Wikidata公开库' | 'OpenLibrary公开库';
+  musicbrainzId?: string;
+  source: 'Wikidata公开库' | 'OpenLibrary公开库' | 'MusicBrainz公开库';
   name: string;
   enName?: string;
   type: 'Movie' | 'Book' | 'Music' | 'Person';
@@ -543,14 +546,15 @@ async function searchWikidataCandidates(
   limit = 6
 ): Promise<RemoteEntityCandidate[]> {
   const isAsciiOnly = /^[\x00-\x7F]+$/.test(query);
-  let ids = await searchWikidataIds(query, isAsciiOnly ? 'en' : 'zh', 10);
-  if (ids.length < 4) {
-    const extra = await searchWikidataIds(query, isAsciiOnly ? 'zh' : 'en', 6);
+  const searchLimit = typeHint === 'Music' ? 16 : 10;
+  let ids = await searchWikidataIds(query, isAsciiOnly ? 'en' : 'zh', searchLimit);
+  if (ids.length < (typeHint === 'Music' ? 8 : 4)) {
+    const extra = await searchWikidataIds(query, isAsciiOnly ? 'zh' : 'en', 8);
     ids = Array.from(new Set([...ids, ...extra]));
   }
   if (ids.length === 0) return [];
 
-  const entities = await fetchWdEntities(ids.slice(0, 12));
+  const entities = await fetchWdEntities(ids.slice(0, typeHint === 'Music' ? 18 : 12));
   const creatorAndCountryQids: string[] = [];
   const valid: Array<{ ent: WikidataEntity; eType: 'Movie' | 'Book' | 'Music' | 'Person'; score: number }> = [];
   const qLower = query.trim().toLowerCase();
@@ -694,6 +698,185 @@ async function queryOpenLibraryBook(query: string): Promise<EnrichedPayload | nu
       : [],
     provider: 'OpenLibrary公开库',
   };
+}
+
+// ---------------------------------------------------------------------------
+// Tier 2C: MusicBrainz public music API (no API key required)
+// ---------------------------------------------------------------------------
+const MB_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+interface MusicBrainzArtistCredit {
+  name?: string;
+  artist?: {
+    id?: string;
+    name?: string;
+    country?: string;
+    disambiguation?: string;
+  };
+}
+
+interface MusicBrainzRelease {
+  title?: string;
+  date?: string;
+  country?: string;
+}
+
+interface MusicBrainzTag {
+  name?: string;
+  count?: number;
+}
+
+interface MusicBrainzRecording {
+  id?: string;
+  title?: string;
+  length?: number;
+  'first-release-date'?: string;
+  'artist-credit'?: MusicBrainzArtistCredit[];
+  releases?: MusicBrainzRelease[];
+  tags?: MusicBrainzTag[];
+  disambiguation?: string;
+  score?: number;
+}
+
+function parseMbYear(dateStr?: string): number | undefined {
+  if (!dateStr) return undefined;
+  const m = dateStr.match(/^(\d{4})/);
+  if (!m) return undefined;
+  const y = Number(m[1]);
+  return y >= 1000 && y <= 2026 ? y : undefined;
+}
+
+function buildMusicBrainzPayload(rec: MusicBrainzRecording, fallbackQuery: string): EnrichedPayload {
+  const title = rec.title?.trim() || fallbackQuery.trim();
+  const artists = (rec['artist-credit'] || [])
+    .map((ac) => ({
+      name: (ac.artist?.name || ac.name || '').trim(),
+      country: ac.artist?.country?.trim(),
+      disambiguation: ac.artist?.disambiguation?.trim(),
+    }))
+    .filter((a) => Boolean(a.name));
+
+  const seenArtists = new Set<string>();
+  const related: EnrichedRelationItem[] = [];
+  for (const a of artists) {
+    const key = a.name.toLowerCase();
+    if (seenArtists.has(key)) continue;
+    seenArtists.add(key);
+    related.push({
+      relation: 'COMPOSED_BY',
+      direction: 'out',
+      weight: 0.9,
+      evidence: 'MusicBrainz 演唱/创作记录',
+      entity: {
+        name: a.name,
+        type: 'Person',
+        country: a.country,
+        role: '音乐人',
+        description: a.disambiguation || undefined,
+      },
+    });
+    if (related.length >= 3) break;
+  }
+
+  const firstRelease = (rec.releases || []).find((r) => Boolean(r.title));
+  const year = parseMbYear(rec['first-release-date']) ?? parseMbYear(firstRelease?.date);
+  const tagNames = (rec.tags || [])
+    .sort((a, b) => (b.count || 0) - (a.count || 0))
+    .slice(0, 12)
+    .map((t) => t.name || '')
+    .filter(Boolean);
+
+  const textParts = [title, rec.disambiguation || '', firstRelease?.title || '', ...tagNames];
+  const genres = mapTextToTags(textParts, GENRE_KEYWORDS);
+  if (!genres.includes('音乐')) genres.push('音乐');
+  const themes = mapTextToTags(textParts, THEME_KEYWORDS);
+  const moods = mapTextToTags(textParts, MOOD_KEYWORDS);
+
+  const descParts: string[] = [];
+  if (artists.length > 0) descParts.push(`音乐人：${artists.slice(0, 2).map((a) => a.name).join(' / ')}`);
+  if (firstRelease?.title) descParts.push(`收录于《${firstRelease.title}》`);
+  if (rec.disambiguation) descParts.push(rec.disambiguation);
+
+  return {
+    primary: {
+      name: title,
+      enName: title !== fallbackQuery.trim() && /^[\x00-\x7F\s'’\-().,!?&]+$/.test(title) ? title : undefined,
+      type: 'Music',
+      year,
+      rating: 8.0,
+      duration: typeof rec.length === 'number' && rec.length > 0 ? Math.round(rec.length / 1000) : undefined,
+      country: firstRelease?.country || artists[0]?.country || undefined,
+      description: descParts.length > 0 ? descParts.join(' · ') : undefined,
+    },
+    genres,
+    themes,
+    moods,
+    related,
+    sources: rec.id
+      ? [{ url: `https://musicbrainz.org/recording/${rec.id}`, title: `MusicBrainz · ${title}` }]
+      : [],
+    provider: 'MusicBrainz公开库',
+  };
+}
+
+async function searchMusicBrainzCandidates(
+  query: string,
+  limit = 6
+): Promise<RemoteEntityCandidate[]> {
+  const url = `https://musicbrainz.org/ws/2/recording/?query=${encodeURIComponent(query)}&fmt=json&limit=${Math.max(limit * 2, 10)}`;
+  const data = await fetchJsonWithTimeout<{ recordings?: MusicBrainzRecording[] }>(url, {}, 9000);
+  const seenKeys = new Set<string>();
+  const out: RemoteEntityCandidate[] = [];
+
+  for (const rec of data.recordings || []) {
+    if (!rec.id || !MB_UUID_RE.test(rec.id) || !rec.title) continue;
+    const creatorHint = (rec['artist-credit'] || [])
+      .map((ac) => ac.artist?.name || ac.name || '')
+      .filter(Boolean)
+      .slice(0, 2)
+      .join(' / ');
+    const firstRelease = (rec.releases || []).find((r) => Boolean(r.title));
+    const year = parseMbYear(rec['first-release-date']) ?? parseMbYear(firstRelease?.date);
+
+    // Deduplicate identical live/re-release duplicates of the same title + artist + year
+    const dedupKey = `${rec.title.trim().toLowerCase()}::${creatorHint.toLowerCase()}::${year || ''}`;
+    if (seenKeys.has(dedupKey)) continue;
+    seenKeys.add(dedupKey);
+
+    const descParts: string[] = [];
+    if (firstRelease?.title) descParts.push(`专辑：${firstRelease.title}`);
+    if (rec.disambiguation) descParts.push(rec.disambiguation);
+
+    out.push({
+      id: `mb:${rec.id}`,
+      musicbrainzId: rec.id,
+      source: 'MusicBrainz公开库',
+      name: rec.title.trim(),
+      type: 'Music',
+      year,
+      country: firstRelease?.country || undefined,
+      creatorHint: creatorHint || undefined,
+      description: descParts.length > 0 ? descParts.join(' · ') : undefined,
+      url: `https://musicbrainz.org/recording/${rec.id}`,
+    });
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+async function queryMusicBrainzById(mbid: string, fallbackQuery: string): Promise<EnrichedPayload | null> {
+  if (!MB_UUID_RE.test(mbid)) return null;
+  const url = `https://musicbrainz.org/ws/2/recording/${mbid}?inc=artist-credits+releases+tags&fmt=json`;
+  const rec = await fetchJsonWithTimeout<MusicBrainzRecording>(url, {}, 9000);
+  if (!rec || !rec.title) return null;
+  return buildMusicBrainzPayload(rec, fallbackQuery || rec.title);
+}
+
+async function queryMusicBrainzByQuery(query: string): Promise<EnrichedPayload | null> {
+  const candidates = await searchMusicBrainzCandidates(query, 1);
+  const first = candidates[0];
+  if (!first?.musicbrainzId) return null;
+  return queryMusicBrainzById(first.musicbrainzId, query);
 }
 
 // ---------------------------------------------------------------------------
@@ -850,7 +1033,7 @@ async function runApp() {
     });
   });
 
-  // POST /api/kg/search-candidates: Return multiple candidates from Wikidata / OpenLibrary
+  // POST /api/kg/search-candidates: Return multiple candidates from Wikidata / MusicBrainz / OpenLibrary
   // so users can disambiguate same-name works (both cross-type and same-type remakes/songs).
   app.post('/api/kg/search-candidates', async (req, res) => {
     const query = typeof req.body?.query === 'string' ? req.body.query.trim() : '';
@@ -860,31 +1043,48 @@ async function runApp() {
       return;
     }
 
+    const MAX_CANDIDATES = 8;
     const candidates: RemoteEntityCandidate[] = [];
     const seenIds = new Set<string>();
+    const seenSigs = new Set<string>();
 
-    try {
-      const wdList = await searchWikidataCandidates(query, typeHint, 6);
-      for (const c of wdList) {
-        if (!seenIds.has(c.id)) {
-          seenIds.add(c.id);
-          candidates.push(c);
-        }
+    const pushCandidate = (c: RemoteEntityCandidate) => {
+      if (seenIds.has(c.id)) return;
+      // Preserve homonyms that differ by creator or year; only collapse exact duplicates
+      const sig = `${c.type}::${c.name.trim().toLowerCase()}::${(c.creatorHint || '').trim().toLowerCase()}::${c.year || ''}`;
+      if (c.creatorHint && seenSigs.has(sig)) return;
+      seenIds.add(c.id);
+      if (c.creatorHint) seenSigs.add(sig);
+      candidates.push(c);
+    };
+
+    const wdPromise = searchWikidataCandidates(query, typeHint, 6).catch(() => [] as RemoteEntityCandidate[]);
+    const mbPromise =
+      typeHint === 'Music' || typeHint === 'ALL'
+        ? searchMusicBrainzCandidates(query, typeHint === 'Music' ? 6 : 4).catch(() => [] as RemoteEntityCandidate[])
+        : Promise.resolve([] as RemoteEntityCandidate[]);
+
+    const [wdList, mbList] = await Promise.all([wdPromise, mbPromise]);
+
+    for (const c of wdList) {
+      pushCandidate(c);
+      if (candidates.length >= MAX_CANDIDATES) break;
+    }
+    if (candidates.length < MAX_CANDIDATES) {
+      for (const c of mbList) {
+        pushCandidate(c);
+        if (candidates.length >= MAX_CANDIDATES) break;
       }
-    } catch {
-      // continue to OpenLibrary fallback
     }
 
-    if ((typeHint === 'Book' || typeHint === 'ALL') && candidates.length < 6) {
+    if ((typeHint === 'Book' || typeHint === 'ALL') && candidates.length < MAX_CANDIDATES) {
       try {
         const olUrl = `https://openlibrary.org/search.json?q=${encodeURIComponent(query)}&limit=3`;
         const data = await fetchJsonWithTimeout<{ docs?: OpenLibraryDoc[] }>(olUrl, {}, 8000);
         for (const doc of data.docs || []) {
           if (!doc.title) continue;
           const olId = `ol:${(doc.key || '').split('/').pop() || doc.title}`;
-          if (seenIds.has(olId)) continue;
-          seenIds.add(olId);
-          candidates.push({
+          pushCandidate({
             id: olId,
             source: 'OpenLibrary公开库',
             name: query,
@@ -895,7 +1095,7 @@ async function runApp() {
             description: doc.subject?.slice(0, 3).join(' · '),
             url: doc.key ? `https://openlibrary.org${doc.key}` : undefined,
           });
-          if (candidates.length >= 6) break;
+          if (candidates.length >= MAX_CANDIDATES) break;
         }
       } catch {
         // ignore OpenLibrary error
@@ -905,7 +1105,7 @@ async function runApp() {
     res.json({ candidates });
   });
 
-  // POST /api/kg/enrich: Tiered lookup (Cache -> Wikidata exact ID / search -> OpenLibrary -> DeepSeek fallback)
+  // POST /api/kg/enrich: Tiered lookup (Cache -> exact Wikidata/MusicBrainz ID -> search -> OpenLibrary/MusicBrainz -> DeepSeek fallback)
   app.post('/api/kg/enrich', async (req, res) => {
     const query = typeof req.body?.query === 'string' ? req.body.query.trim() : '';
     const typeHint = typeof req.body?.typeHint === 'string' ? req.body.typeHint.trim() : 'ALL';
@@ -913,14 +1113,24 @@ async function runApp() {
       typeof req.body?.wikidataId === 'string' && /^Q\d+$/.test(req.body.wikidataId.trim())
         ? req.body.wikidataId.trim()
         : undefined;
-    if (!query && !wikidataId) {
+    const musicbrainzId =
+      typeof req.body?.musicbrainzId === 'string' && MB_UUID_RE.test(req.body.musicbrainzId.trim())
+        ? req.body.musicbrainzId.trim()
+        : undefined;
+    const creatorHint =
+      typeof req.body?.creatorHint === 'string' ? req.body.creatorHint.trim() : '';
+
+    if (!query && !wikidataId && !musicbrainzId) {
       res.status(400).json({ error: '请输入有效的作品名或人物名（1-80字符）。' });
       return;
     }
 
+    const hasExplicitId = Boolean(wikidataId || musicbrainzId);
     const cacheKey = wikidataId
       ? `wd::${wikidataId}`
-      : `${typeHint}::${query.toLowerCase()}`;
+      : musicbrainzId
+        ? `mb::${musicbrainzId}`
+        : `${typeHint}::${query.toLowerCase()}::${creatorHint.toLowerCase()}`;
     const cached = enrichCache.get(cacheKey);
     if (cached && Date.now() - cached.ts < CACHE_TTL_MS) {
       res.json({ ...cached.payload, cached: true });
@@ -930,17 +1140,37 @@ async function runApp() {
     let openKbResult: EnrichedPayload | null = null;
     const warnings: string[] = [];
 
-    // Tier 2A: Wikidata exact ID or search
-    try {
-      openKbResult = wikidataId
-        ? await queryWikidataById(wikidataId, typeHint)
-        : await queryWikidataEntity(query, typeHint);
-    } catch (err) {
-      warnings.push(`Wikidata 暂不可达 (${err instanceof Error ? err.message : 'timeout'})`);
+    // Tier 2A: Exact MusicBrainz ID lookup when user picked a specific MusicBrainz recording
+    if (musicbrainzId) {
+      try {
+        openKbResult = await queryMusicBrainzById(musicbrainzId, query);
+      } catch (err) {
+        warnings.push(`MusicBrainz 暂不可达 (${err instanceof Error ? err.message : 'timeout'})`);
+      }
     }
 
-    // Tier 2B: OpenLibrary book lookup when searching books or Wikidata missed
-    if ((!openKbResult || (typeHint === 'Book' && openKbResult.related.length === 0)) && (typeHint === 'Book' || typeHint === 'ALL')) {
+    // Tier 2B: Exact Wikidata ID lookup or general Wikidata search
+    if (!openKbResult && !musicbrainzId) {
+      try {
+        openKbResult = wikidataId
+          ? await queryWikidataById(wikidataId, typeHint)
+          : await queryWikidataEntity(query, typeHint);
+      } catch (err) {
+        warnings.push(`Wikidata 暂不可达 (${err instanceof Error ? err.message : 'timeout'})`);
+      }
+    }
+
+    // Tier 2C: MusicBrainz fallback when searching Music without an explicit ID and Wikidata missed
+    if (!openKbResult && !hasExplicitId && typeHint === 'Music') {
+      try {
+        openKbResult = await queryMusicBrainzByQuery(query);
+      } catch (err) {
+        warnings.push(`MusicBrainz 暂不可达 (${err instanceof Error ? err.message : 'timeout'})`);
+      }
+    }
+
+    // Tier 2D: OpenLibrary book lookup when searching books or Wikidata missed
+    if (!hasExplicitId && (!openKbResult || (typeHint === 'Book' && openKbResult.related.length === 0)) && (typeHint === 'Book' || typeHint === 'ALL')) {
       try {
         const bookRes = await queryOpenLibraryBook(query);
         if (bookRes && !openKbResult) {
@@ -953,8 +1183,8 @@ async function runApp() {
       }
     }
 
-    // Return public KB result directly if it has meaningful metadata or relations
-    if (openKbResult && (openKbResult.related.length > 0 || !process.env.DEEPSEEK_API_KEY)) {
+    // CRITICAL: When user explicitly selected a wikidataId or musicbrainzId, NEVER let DeepSeek overwrite it!
+    if (openKbResult && (hasExplicitId || openKbResult.related.length > 0 || !process.env.DEEPSEEK_API_KEY)) {
       if (openKbResult.genres.length === 0 && openKbResult.primary.type !== 'Person') {
         openKbResult.genres = [openKbResult.primary.type === 'Music' ? '音乐' : '剧情'];
       }
@@ -963,10 +1193,11 @@ async function runApp() {
       return;
     }
 
-    // Tier 3: DeepSeek API fallback (if public KB missed or returned zero relations while DeepSeek key exists)
-    if (process.env.DEEPSEEK_API_KEY) {
+    // Tier 3: DeepSeek API fallback (only when NO explicit ID was chosen, or when the explicit ID returned 404)
+    if (process.env.DEEPSEEK_API_KEY && !hasExplicitId) {
       try {
-        const dsResult = await queryDeepSeekEntity(query, typeHint);
+        const dsQuery = creatorHint ? `${query} (${creatorHint})` : query;
+        const dsResult = await queryDeepSeekEntity(dsQuery, typeHint);
         if (openKbResult?.sources?.length) {
           dsResult.sources = openKbResult.sources;
         }
@@ -974,7 +1205,6 @@ async function runApp() {
         res.json(dsResult);
         return;
       } catch (err) {
-        // If public KB returned a sparse match, prefer returning that instead of hard-failing
         if (openKbResult) {
           enrichCache.set(cacheKey, { ts: Date.now(), payload: openKbResult });
           res.json(openKbResult);
@@ -987,7 +1217,7 @@ async function runApp() {
     }
 
     res.status(404).json({
-      error: `公开知识库（Wikidata / OpenLibrary）暂未检索到「${query}」${warnings.length ? `（${warnings.join('；')}）` : ''}。如需启用大模型兜底，请在 Settings → Secrets 中配置 DEEPSEEK_API_KEY。`,
+      error: `公开知识库（Wikidata / MusicBrainz / OpenLibrary）暂未检索到「${query || wikidataId || musicbrainzId}」${warnings.length ? `（${warnings.join('；')}）` : ''}。`,
     });
   });
 

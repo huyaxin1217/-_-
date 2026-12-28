@@ -208,22 +208,29 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
   const [webLoading, setWebLoading] = useState(false);
   const [webError, setWebError] = useState<string | null>(null);
   const [webSources, setWebSources] = useState<GroundedSource[]>([]);
+  const [webDisambig, setWebDisambig] = useState<{
+    query: string;
+    options: DisambiguationOption[];
+  } | null>(null);
 
-  const handleWebEnrich = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const q = webQuery.trim();
-    if (!q) return;
+  const enrichCrudEntity = async (
+    rawQuery: string,
+    typeHint: string,
+    wikidataId?: string,
+    extra?: { musicbrainzId?: string; creatorHint?: string }
+  ) => {
     setWebLoading(true);
     setWebError(null);
     setWebSources([]);
+    setWebDisambig(null);
     try {
-      const payload = await fetchEnrichedEntity(q, webType);
-      const merged = onMergeEnriched([payload], { sourceModule: '数据维护', query: q });
+      const payload = await fetchEnrichedEntity(rawQuery, typeHint, wikidataId, extra);
+      const merged = onMergeEnriched([payload], { sourceModule: '数据维护', query: rawQuery });
       setWebSources(payload.sources);
       setWebQuery('');
       if (merged.primaryNodes[0]) setSelectedNode(merged.primaryNodes[0]);
       onNotify(
-        `[${payload.provider || '公开知识库'}] 已收录「${payload.primary.name}」：新增 ${merged.addedNodesCount} 个实体、${merged.addedEdgesCount} 条语义边`
+        `[${payload.provider || '公开知识库'}] 已收录「${payload.primary.name}」${payload.primary.year ? `(${payload.primary.year})` : ''}：新增 ${merged.addedNodesCount} 个实体、${merged.addedEdgesCount} 条语义边`
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : '联网检索失败';
@@ -234,11 +241,59 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
     }
   };
 
+  const handleWebEnrich = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = webQuery.trim();
+    if (!q || webLoading) return;
+    setWebLoading(true);
+    setWebError(null);
+    setWebSources([]);
+    setWebDisambig(null);
+    try {
+      const candidates = await fetchRemoteCandidates(q, webType);
+      if (candidates.length > 1) {
+        setWebDisambig({
+          query: q,
+          options: toRemoteDisambigOptions(candidates),
+        });
+        setWebLoading(false);
+        onNotify(`找到 ${candidates.length} 个同名/相似候选，请点击选择准确条目`);
+        return;
+      }
+      await enrichCrudEntity(q, candidates[0]?.type || webType, candidates[0]?.wikidataId, {
+        musicbrainzId: candidates[0]?.musicbrainzId,
+        creatorHint: candidates[0]?.creatorHint,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '联网检索失败';
+      setWebError(msg);
+      onNotify(msg);
+      setWebLoading(false);
+    }
+  };
+
   const nodeMap = useMemo(() => {
     const m = new Map<string, EntityNode>();
     for (const n of graphData.nodes) m.set(n.id, n);
     return m;
   }, [graphData.nodes]);
+
+  const creatorHintByNodeId = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const e of graphData.edges) {
+      if (e.type !== 'COMPOSED_BY' && e.type !== 'DIRECTED_BY' && e.type !== 'WRITTEN_BY') continue;
+      const target = nodeMap.get(e.target);
+      if (!target) continue;
+      const list = map.get(e.source) || [];
+      if (!list.includes(target.name)) list.push(target.name);
+      map.set(e.source, list);
+    }
+    const out = new Map<string, string>();
+    for (const [k, names] of map.entries()) {
+      out.set(k, names.slice(0, 2).join(' / '));
+    }
+    return out;
+  }, [graphData.edges, nodeMap]);
 
   const toggleType = (t: EntityType) => {
     setVisibleTypes((prev) =>
@@ -301,14 +356,15 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
     slot: 'from' | 'to',
     rawQuery: string,
     typeHint: string,
-    wikidataId?: string
+    wikidataId?: string,
+    extra?: { musicbrainzId?: string; creatorHint?: string }
   ) => {
     if (slot === 'from') setFromLookupLoading(true);
     else setToLookupLoading(true);
     setPathError(null);
     setDisambig(null);
     try {
-      const payload = await fetchEnrichedEntity(rawQuery, typeHint, wikidataId);
+      const payload = await fetchEnrichedEntity(rawQuery, typeHint, wikidataId, extra);
       const merged = onMergeEnriched([payload], { sourceModule: '路径查找', query: rawQuery });
       const node = merged.primaryNodes[0] || null;
       if (node) {
@@ -342,7 +398,7 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
       type: n.type,
       year: n.year,
       country: n.country,
-      creatorHint: n.role,
+      creatorHint: n.role || creatorHintByNodeId.get(n.id),
       description: n.description,
       sourceLabel: '本地图谱',
       localNode: n,
@@ -381,7 +437,16 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
         onNotify(`找到 ${candidates.length} 个同名/近似候选，请点击选择准确条目`);
         return;
       }
-      await enrichAndAssignSlot(slot, q, candidates[0]?.type || typeFilter, candidates[0]?.wikidataId);
+      await enrichAndAssignSlot(
+        slot,
+        q,
+        candidates[0]?.type || typeFilter,
+        candidates[0]?.wikidataId,
+        {
+          musicbrainzId: candidates[0]?.musicbrainzId,
+          creatorHint: candidates[0]?.creatorHint,
+        }
+      );
     } finally {
       if (slot === 'from') setFromLookupLoading(false);
       else setToLookupLoading(false);
@@ -409,7 +474,11 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
         slot,
         opt.remoteCandidate.name,
         opt.remoteCandidate.type,
-        opt.remoteCandidate.wikidataId
+        opt.remoteCandidate.wikidataId,
+        {
+          musicbrainzId: opt.remoteCandidate.musicbrainzId,
+          creatorHint: opt.remoteCandidate.creatorHint,
+        }
       );
     }
   };
@@ -447,7 +516,14 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
     }
 
     let workingGraph = graphData;
-    const tasks: Array<{ slot: 'from' | 'to'; query: string; typeFilter: SearchableDomain; wikidataId?: string }> = [];
+    const tasks: Array<{
+      slot: 'from' | 'to';
+      query: string;
+      typeFilter: SearchableDomain;
+      wikidataId?: string;
+      musicbrainzId?: string;
+      creatorHint?: string;
+    }> = [];
     if (!resolvedFrom) tasks.push({ slot: 'from', query: fText, typeFilter: fromTypeFilter });
     if (!resolvedTo) tasks.push({ slot: 'to', query: tText, typeFilter: toTypeFilter });
 
@@ -464,13 +540,18 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
             return;
           }
           if (cands[0]?.wikidataId) t.wikidataId = cands[0].wikidataId;
+          if (cands[0]?.musicbrainzId) t.musicbrainzId = cands[0].musicbrainzId;
+          if (cands[0]?.creatorHint) t.creatorHint = cands[0].creatorHint;
         }
 
         const fetched = await Promise.all(
           tasks.map(async (t) => ({
             slot: t.slot,
             query: t.query,
-            payload: await fetchEnrichedEntity(t.query, t.typeFilter, t.wikidataId),
+            payload: await fetchEnrichedEntity(t.query, t.typeFilter, t.wikidataId, {
+              musicbrainzId: t.musicbrainzId,
+              creatorHint: t.creatorHint,
+            }),
           }))
         );
         const queryLabel = fetched.map((x) => x.query).join(' + ');
@@ -631,17 +712,20 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
   }, [graphData.nodes, crudType, crudSearch]);
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold text-[#111827]">图谱存储、关联查询与维护</h1>
-          <p className="text-sm text-[#5A6577] mt-1">
-            支持力导向拓扑可视化、两节点多跳语义路径检索、类 Cypher 查询执行与实体关系 CRUD 管理
+    <div className="space-y-8">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-5">
+        <div className="space-y-1.5">
+          <div className="text-[12px] font-medium text-[#6E6E73]">03 · 图谱存储与查询</div>
+          <h1 className="text-[28px] sm:text-[34px] font-bold tracking-[-0.025em] leading-[1.15] text-[#1D1D1F]">
+            图谱探索、路径检索与维护
+          </h1>
+          <p className="text-[14.5px] text-[#6E6E73] max-w-2xl">
+            支持力导向拓扑可视化、多跳语义路径检索、类 Cypher 查询执行与实体关系 CRUD 管理。
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center gap-1 p-1 bg-[#E9EDF3] rounded-lg">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="inline-flex items-center gap-0.5 p-1 bg-[#E8E8ED] rounded-full">
             {[
               { id: 'explore' as const, label: '图谱与路径' },
               { id: 'cypher' as const, label: 'Cypher 查询' },
@@ -653,15 +737,16 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
                   key={t.id}
                   type="button"
                   onClick={() => setSubTab(t.id)}
-                  className={`relative px-3.5 py-1.5 text-xs font-medium rounded-md whitespace-nowrap transition-colors ${
-                    active ? 'text-[#111827]' : 'text-[#5A6577] hover:text-[#111827]'
+                  className={`relative px-4 py-1.5 text-[12.5px] font-medium rounded-full whitespace-nowrap transition-colors ${
+                    active ? 'text-[#1D1D1F]' : 'text-[#515154] hover:text-[#1D1D1F]'
                   }`}
                 >
                   {active && (
                     <motion.span
                       layoutId="graph-subtab-pill"
                       transition={{ type: 'spring', stiffness: 480, damping: 36 }}
-                      className="absolute inset-0 bg-white rounded-md shadow-xs"
+                      className="absolute inset-0 bg-white rounded-full"
+                      style={{ boxShadow: 'var(--shadow-apple-pill)' }}
                       aria-hidden="true"
                     />
                   )}
@@ -673,10 +758,10 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
           <button
             type="button"
             onClick={handleExportSnapshot}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white border border-[#CBD2DC] rounded-md text-[#111827] hover:bg-[#F3F5F8] whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[12.5px] font-medium bg-white border border-black/[0.08] rounded-full text-[#1D1D1F] hover:bg-[#FBFBFD] transition-colors whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5" />
-            导出图谱 JSON
+            导出 JSON
           </button>
         </div>
       </div>
@@ -685,64 +770,41 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
       {subTab === 'explore' && (
         <div className="space-y-4">
           {/* Domain filter toggles + Semantic Path Finder */}
-          <div className="bg-white border border-[#E3E7ED] rounded-lg p-4 space-y-3">
+          <div className="apple-surface rounded-[24px] p-5 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-xs text-[#697586] mr-1">显示实体：</span>
+                <span className="text-[12px] text-[#6E6E73] mr-1">显示实体：</span>
                 {PRIMARY_ENTITY_ORDER.map((t) => {
                   const active = visibleTypes.includes(t);
-                  const meta = ENTITY_META[t];
                   return (
                     <button
                       key={t}
                       type="button"
                       onClick={() => toggleType(t)}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border transition-colors whitespace-nowrap ${
+                      className={`px-3 py-1 text-[12px] rounded-full transition-colors whitespace-nowrap ${
                         active
-                          ? 'bg-white border-[#CBD2DC] text-[#111827] font-medium shadow-2xs'
-                          : 'bg-[#F8FAFC] border-[#E3E7ED] text-[#9AA4B2] line-through'
+                          ? 'bg-[#1D1D1F] text-white font-medium'
+                          : 'bg-[#F5F5F7] text-[#6E6E73] hover:bg-[#E8E8ED] hover:text-[#1D1D1F]'
                       }`}
                     >
-                      <span
-                        className={`w-2 h-2 rounded-full border-2 bg-white ${active ? 'opacity-100' : 'opacity-35'}`}
-                        style={{ borderColor: meta.color }}
-                        aria-hidden="true"
-                      />
-                      {meta.label}
+                      {ENTITY_META[t].label}
                     </button>
                   );
                 })}
               </div>
-              <div className="flex items-center gap-2 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setVisibleTypes(PRIMARY_ENTITY_ORDER.slice())}
-                  className="text-[#2B4C7E] hover:underline whitespace-nowrap"
-                >
-                  全部显示
-                </button>
-                <span className="text-[#CBD2DC]">·</span>
-                <button
-                  type="button"
-                  onClick={() => setVisibleTypes(['Movie', 'Book', 'Music', 'Person'])}
-                  className="text-[#5A6577] hover:text-[#111827] hover:underline whitespace-nowrap"
-                >
-                  仅看核心域
-                </button>
-              </div>
             </div>
 
-            <div className="pt-3 border-t border-[#EEF0F4] space-y-2.5 text-xs">
+            <div className="pt-4 border-t border-black/[0.06] space-y-3 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[#5A6577] font-medium">跨域语义路径查询：</span>
+                <span className="text-[#515154] font-medium">跨域语义路径查询</span>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] text-[#697586]">示例：</span>
+                  <span className="text-[11.5px] text-[#86868B]">示例：</span>
                   {PATH_PRESETS.map((preset) => (
                     <button
                       key={preset.label}
                       type="button"
                       onClick={() => handleApplyPathPreset(preset.fromId, preset.toId)}
-                      className="px-2 py-0.5 text-[11px] border border-[#E3E7ED] rounded text-[#4B5565] hover:bg-[#F3F5F8] hover:text-[#111827] whitespace-nowrap shrink-0"
+                      className="px-2.5 py-1 text-[11.5px] bg-[#F5F5F7] rounded-full text-[#515154] hover:bg-[#E8E8ED] hover:text-[#1D1D1F] transition-colors whitespace-nowrap shrink-0"
                     >
                       {preset.label}
                     </button>
@@ -750,17 +812,17 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
                 </div>
               </div>
 
-              <div className="flex flex-col md:flex-row md:items-end gap-2">
+              <div className="flex flex-col md:flex-row md:items-end gap-2.5">
                 <div className="flex-1 min-w-0 flex items-end gap-1.5">
                   <div className="shrink-0">
-                    <div className="text-[11px] text-[#697586] mb-1">类型</div>
+                    <div className="text-[11px] text-[#6E6E73] mb-1">类型</div>
                     <select
                       value={fromTypeFilter}
                       onChange={(e) => {
                         setFromTypeFilter(e.target.value as SearchableDomain);
                         setFromNode(null);
                       }}
-                      className="h-[34px] px-2 text-xs border border-[#CBD2DC] rounded-md bg-white text-[#111827]"
+                      className="h-[34px] px-2.5 text-xs border border-black/[0.1] rounded-full bg-[#F5F5F7] text-[#1D1D1F]"
                     >
                       <option value="ALL">全部</option>
                       <option value="Movie">电影</option>
@@ -781,6 +843,7 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
                     onQueryChange={(q) => setFromQuery(q)}
                     onWebLookup={(q) => handleWebLookupForSlot('from', q)}
                     onEnterSubmit={handleFindPaths}
+                    getCreatorHint={(n) => creatorHintByNodeId.get(n.id)}
                   />
                 </div>
 
@@ -789,21 +852,21 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
                   onClick={handleSwapEndpoints}
                   title="互换起点与终点"
                   aria-label="互换起点与终点"
-                  className="self-center md:self-end h-[34px] px-2.5 inline-flex items-center justify-center border border-[#CBD2DC] rounded-md bg-white text-[#4B5565] hover:bg-[#F3F5F8] hover:text-[#111827] shrink-0"
+                  className="self-center md:self-end h-[34px] px-2.5 inline-flex items-center justify-center border border-black/[0.08] rounded-full bg-[#F5F5F7] text-[#515154] hover:bg-[#E8E8ED] hover:text-[#1D1D1F] shrink-0 transition-colors"
                 >
                   <ArrowLeftRight className="w-3.5 h-3.5" />
                 </button>
 
                 <div className="flex-1 min-w-0 flex items-end gap-1.5">
                   <div className="shrink-0">
-                    <div className="text-[11px] text-[#697586] mb-1">类型</div>
+                    <div className="text-[11px] text-[#6E6E73] mb-1">类型</div>
                     <select
                       value={toTypeFilter}
                       onChange={(e) => {
                         setToTypeFilter(e.target.value as SearchableDomain);
                         setToNode(null);
                       }}
-                      className="h-[34px] px-2 text-xs border border-[#CBD2DC] rounded-md bg-white text-[#111827]"
+                      className="h-[34px] px-2.5 text-xs border border-black/[0.1] rounded-full bg-[#F5F5F7] text-[#1D1D1F]"
                     >
                       <option value="ALL">全部</option>
                       <option value="Movie">电影</option>
@@ -824,6 +887,7 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
                     onQueryChange={(q) => setToQuery(q)}
                     onWebLookup={(q) => handleWebLookupForSlot('to', q)}
                     onEnterSubmit={handleFindPaths}
+                    getCreatorHint={(n) => creatorHintByNodeId.get(n.id)}
                   />
                 </div>
 
@@ -832,7 +896,7 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
                     type="button"
                     disabled={pathLoading}
                     onClick={handleFindPaths}
-                    className="h-[34px] inline-flex items-center justify-center gap-1.5 px-3.5 bg-[#2B4C7E] text-white font-medium rounded-md hover:bg-[#1E3A63] disabled:opacity-60 whitespace-nowrap shrink-0"
+                    className="h-[34px] inline-flex items-center justify-center gap-1.5 px-4 bg-[#0071E3] text-white font-medium rounded-full hover:bg-[#0077ED] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
                   >
                     {pathLoading ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -876,55 +940,105 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
             </div>
 
             {foundPaths.length > 0 && (
-              <div className="pt-2 space-y-1.5">
-                {foundPaths.map((p, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => setActivePathIdx(idx)}
-                    className={`w-full text-left px-3 py-2 rounded-md border text-[12px] transition-colors ${
-                      idx === activePathIdx
-                        ? 'bg-[#F8EFEA] border-[#9E4B2F]/40 text-[#111827]'
-                        : 'bg-[#FAFBFD] border-[#E3E7ED] text-[#4B5565] hover:bg-white'
-                    }`}
-                  >
-                    <span className="font-mono text-[#9E4B2F] mr-2 tabular-nums">
-                      路径 {idx + 1} ({p.length - 1}跳)
-                    </span>
-                    {p.map((step, sIdx) => (
-                      <span key={sIdx}>
-                        {sIdx > 0 && (
-                          <span className="text-[#697586] mx-1">
-                            —[{step.edgeType ? RELATION_META[step.edgeType].label : '关联'}]→
-                          </span>
-                        )}
-                        <span className="font-medium">{step.nodeName}</span>
-                      </span>
-                    ))}
-                  </button>
-                ))}
+              <div className="pt-3 space-y-3 border-t border-black/[0.06]">
+                {/* Path selector pills when multiple paths exist */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11.5px] text-[#6E6E73] mr-1">
+                    共 {foundPaths.length} 条路径（点击节点即可在图谱中定位）：
+                  </span>
+                  {foundPaths.map((p, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setActivePathIdx(idx)}
+                      className={`px-3 py-1 rounded-full text-[11.5px] font-medium transition-all tabular-nums ${
+                        idx === activePathIdx
+                          ? 'bg-[#D9532F] text-white shadow-[0_4px_12px_-4px_rgba(217,83,47,0.45)]'
+                          : 'bg-[#F5F5F7] text-[#515154] hover:bg-[#E8E8ED]'
+                      }`}
+                    >
+                      路径 {idx + 1} · {p.length - 1}跳
+                    </button>
+                  ))}
+                </div>
+
+                {/* Tactile interactive step timeline (scrolls smoothly on mobile) */}
+                {foundPaths[activePathIdx] && (
+                  <div className="overflow-x-auto pb-1 -mx-1 px-1">
+                    <div className="inline-flex items-center gap-2 min-w-max py-1">
+                      {foundPaths[activePathIdx].map((step, sIdx) => {
+                        const meta = ENTITY_META[step.nodeType];
+                        const isNodeSelected = selectedNode?.id === step.nodeId;
+                        return (
+                          <React.Fragment key={`${step.nodeId}_${sIdx}`}>
+                            {sIdx > 0 && (
+                              <div className="flex items-center gap-1 shrink-0">
+                                <span className="h-[1.5px] w-3 bg-[#D9532F]/40 rounded-full" />
+                                <span className="px-2 py-0.5 rounded-full bg-[#D9532F]/[0.08] border border-[#D9532F]/20 text-[10.5px] font-medium text-[#B83D1D] whitespace-nowrap">
+                                  {step.edgeType ? RELATION_META[step.edgeType].label : '关联'}
+                                </span>
+                                <span className="text-[#D9532F] text-[11px] leading-none">→</span>
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const target = nodeMap.get(step.nodeId);
+                                if (target) setSelectedNode(target);
+                              }}
+                              className={`group flex items-center gap-2 px-3.5 py-2 rounded-[16px] border text-left transition-all shrink-0 ${
+                                isNodeSelected
+                                  ? 'bg-[#0071E3] text-white border-[#0071E3] shadow-[0_6px_16px_-6px_rgba(0,113,227,0.45)]'
+                                  : 'bg-white text-[#1D1D1F] border-black/[0.08] hover:border-[#0071E3]/40 hover:shadow-xs'
+                              }`}
+                            >
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shrink-0 ring-2 ring-white/80"
+                                style={{
+                                  backgroundColor: isNodeSelected ? '#FFFFFF' : meta.color,
+                                }}
+                              />
+                              <div className="leading-tight">
+                                <div className="text-[12.5px] font-semibold whitespace-nowrap">
+                                  {step.nodeName}
+                                </div>
+                                <div
+                                  className={`text-[10.5px] mt-0.5 ${
+                                    isNodeSelected ? 'text-white/80' : 'text-[#86868B]'
+                                  }`}
+                                >
+                                  {meta.label}
+                                </div>
+                              </div>
+                            </button>
+                          </React.Fragment>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
             {noPathFallback && foundPaths.length === 0 && (
               <div className="pt-2">
-                <div className="p-3.5 rounded-md border border-[#E3E7ED] bg-[#FAFBFD] space-y-2 text-[12px]">
+                <div className="p-4 rounded-[18px] border border-black/[0.06] bg-[#F5F5F7] space-y-2 text-[12px]">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-medium text-[#111827]">
+                    <span className="font-medium text-[#1D1D1F]">
                       在 4 跳范围内暂未找到「{noPathFallback.from.name}」与「{noPathFallback.to.name}」的直达路径
                     </span>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-3">
                       <button
                         type="button"
                         onClick={() => setSelectedNode(noPathFallback.from)}
-                        className="text-[#2B4C7E] hover:underline whitespace-nowrap shrink-0"
+                        className="text-[#0066CC] hover:underline whitespace-nowrap shrink-0"
                       >
                         查看{noPathFallback.from.name}
                       </button>
                       <button
                         type="button"
                         onClick={() => setSelectedNode(noPathFallback.to)}
-                        className="text-[#2B4C7E] hover:underline whitespace-nowrap shrink-0"
+                        className="text-[#0066CC] hover:underline whitespace-nowrap shrink-0"
                       >
                         查看{noPathFallback.to.name}
                       </button>
@@ -938,17 +1052,17 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
                         .join(' · ')}
                     </div>
                   ) : (
-                    <div className="text-[#697586]">两者当前无共同一跳类型、主题、氛围或人物节点。</div>
+                    <div className="text-[#6E6E73]">两者当前无共同一跳类型、主题、氛围或人物节点。</div>
                   )}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 text-[11.5px] text-[#4B5565]">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 text-[11.5px] text-[#515154]">
                     <div>
-                      <span className="text-[#697586]">{noPathFallback.from.name} 关联：</span>
+                      <span className="text-[#86868B]">{noPathFallback.from.name} 关联：</span>
                       {noPathFallback.fromTraits.length > 0
                         ? noPathFallback.fromTraits.map((n) => n.name).join(' · ')
                         : '暂无关联标签'}
                     </div>
                     <div>
-                      <span className="text-[#697586]">{noPathFallback.to.name} 关联：</span>
+                      <span className="text-[#86868B]">{noPathFallback.to.name} 关联：</span>
                       {noPathFallback.toTraits.length > 0
                         ? noPathFallback.toTraits.map((n) => n.name).join(' · ')
                         : '暂无关联标签'}
@@ -961,23 +1075,21 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
 
           {/* Canvas + Node Inspector */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
-            <div className="xl:col-span-8">
+            <div className="xl:col-span-8 apple-surface rounded-[24px] p-2 overflow-hidden">
               <GraphCanvas
                 data={graphData}
                 visibleTypes={visibleTypes}
-                onToggleType={toggleType}
-                onSetVisibleTypes={setVisibleTypes}
                 selectedNodeId={selectedNode?.id ?? null}
                 highlightNodeIds={highlightNodeIds}
                 highlightEdgeIds={highlightEdgeIds}
-                height={560}
+                height={520}
                 onSelectNode={(n) => setSelectedNode(n)}
               />
             </div>
 
-            <div className="xl:col-span-4 surface-elevated rounded-xl p-5 flex flex-col max-h-[560px]">
+            <div className="xl:col-span-4 apple-surface rounded-[24px] p-6 flex flex-col max-h-[536px]">
               {!selectedNode ? (
-                <div className="m-auto text-center text-sm text-[#697586] px-4">
+                <div className="m-auto text-center text-[13.5px] text-[#6E6E73] px-4">
                   在左侧知识图谱画布中点击任意实体节点，可查看其属性详情及一跳语义关联。
                 </div>
               ) : (
@@ -1075,16 +1187,16 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
       {/* Mode 2: Cypher Query Console */}
       {subTab === 'cypher' && (
         <div className="space-y-5">
-          <div className="bg-white border border-[#E3E7ED] rounded-lg p-5 space-y-3">
+          <div className="bg-[#12161F] text-white rounded-[24px] p-6 space-y-4 shadow-[0_18px_46px_-22px_rgba(0,0,0,0.45)]">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold text-[#111827]">类 Cypher 图查询控制台</h2>
+              <h2 className="text-[16px] font-semibold">类 Cypher 图查询控制台</h2>
               <div className="flex flex-wrap gap-1.5">
                 {PRESET_CYPHER_QUERIES.map((p) => (
                   <button
                     key={p.label}
                     type="button"
                     onClick={() => handleRunCypher(p.query)}
-                    className="px-2.5 py-1 text-[11.5px] border border-[#CBD2DC] rounded-md bg-white text-[#4B5565] hover:bg-[#F3F5F8] whitespace-nowrap"
+                    className="px-3 py-1 text-[11.5px] rounded-full bg-white/[0.08] border border-white/[0.1] text-white/80 hover:bg-white/[0.14] hover:text-white transition-colors whitespace-nowrap"
                   >
                     {p.label}
                   </button>
@@ -1096,11 +1208,11 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
               value={cypherText}
               onChange={(e) => setCypherText(e.target.value)}
               rows={2}
-              className="w-full p-3 font-mono text-[13px] bg-[#17202E] text-[#E6EDF5] rounded-md border border-[#2C384B]"
+              className="w-full p-4 font-mono text-[13px] bg-black/35 text-[#E8EEF7] rounded-[16px] border border-white/[0.1]"
             />
 
-            <div className="flex items-center justify-between">
-              <span className="text-xs text-[#697586] tabular-nums">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-[12.5px] text-white/65 tabular-nums">
                 {cypherRes.error
                   ? cypherRes.error
                   : `匹配 ${cypherRes.rows.length} 条结果 · 执行耗时 ${cypherRes.elapsedMs}ms`}
@@ -1108,7 +1220,7 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
               <button
                 type="button"
                 onClick={() => handleRunCypher()}
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 bg-[#2B4C7E] text-white text-xs font-medium rounded-md hover:bg-[#1E3A63] whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-5 py-2 bg-[#0071E3] text-white text-[12.5px] font-medium rounded-full hover:bg-[#0077ED] transition-colors whitespace-nowrap"
               >
                 <Play className="w-3.5 h-3.5" />
                 执行查询
@@ -1117,26 +1229,26 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
           </div>
 
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-            <div className="xl:col-span-7 bg-white border border-[#E3E7ED] rounded-lg overflow-hidden">
-              <div className="px-4 py-3 border-b border-[#E3E7ED] text-xs font-semibold text-[#111827]">
+            <div className="xl:col-span-7 apple-surface rounded-[24px] overflow-hidden">
+              <div className="px-6 py-4 border-b border-black/[0.06] text-[14px] font-semibold text-[#1D1D1F]">
                 查询返回表格
               </div>
               <div className="overflow-x-auto max-h-[380px]">
-                <table className="w-full text-left text-[12.5px] border-collapse">
-                  <thead className="sticky top-0 bg-[#FAFBFD] border-b border-[#E3E7ED]">
+                <table className="w-full text-left text-[13px] border-collapse">
+                  <thead className="sticky top-0 bg-[#FBFBFD] border-b border-black/[0.06]">
                     <tr>
                       {cypherRes.columns.map((col) => (
-                        <th key={col} className="py-2 px-3 font-medium text-[#5A6577] whitespace-nowrap">
+                        <th key={col} className="py-2.5 px-4 font-medium text-[#6E6E73] whitespace-nowrap">
                           {col}
                         </th>
                       ))}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#EEF0F4]">
+                  <tbody className="divide-y divide-black/[0.05]">
                     {cypherRes.rows.map((row, idx) => (
-                      <tr key={idx} className="hover:bg-[#FAFBFD]">
+                      <tr key={idx} className="hover:bg-[#F5F5F7]/70 transition-colors">
                         {cypherRes.columns.map((col) => (
-                          <td key={col} className="py-2 px-3 text-[#111827] tabular-nums whitespace-nowrap">
+                          <td key={col} className="py-2.5 px-4 text-[#1D1D1F] tabular-nums whitespace-nowrap">
                             {row[col]}
                           </td>
                         ))}
@@ -1147,7 +1259,7 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
               </div>
             </div>
 
-            <div className="xl:col-span-5">
+            <div className="xl:col-span-5 apple-surface rounded-[24px] p-2 overflow-hidden">
               <GraphCanvas
                 data={graphData}
                 compact
@@ -1166,26 +1278,26 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
           {/* Live Web Knowledge Enrichment Bar */}
           <form
             onSubmit={handleWebEnrich}
-            className="bg-white border border-[#E3E7ED] rounded-lg p-5 space-y-3"
+            className="apple-surface rounded-[24px] p-6 space-y-4"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-semibold text-[#111827] flex items-center gap-1.5">
-                  <Globe className="w-4 h-4 text-[#2B4C7E]" />
+                <h2 className="text-[16px] font-semibold text-[#1D1D1F] flex items-center gap-2">
+                  <Globe className="w-4 h-4 text-[#0071E3]" />
                   联网检索扩充知识图谱
                 </h2>
-                <p className="text-xs text-[#697586] mt-0.5">
+                <p className="text-[12.5px] text-[#6E6E73] mt-0.5">
                   输入任意电影、图书、音乐或人物名，自动检索真实元数据并构建跨领域关联边（导演/原著/原声/主题）
                 </p>
               </div>
             </div>
-            <div className="flex flex-col sm:flex-row gap-2 text-xs">
+            <div className="flex flex-col sm:flex-row gap-2.5 text-[13px]">
               <select
                 value={webType}
                 onChange={(e) =>
                   setWebType(e.target.value as 'ALL' | 'Movie' | 'Book' | 'Music' | 'Person')
                 }
-                className="px-2.5 py-2 border border-[#CBD2DC] rounded-md bg-white sm:w-28"
+                className="px-3.5 py-2 border border-black/[0.08] rounded-full bg-[#F5F5F7] text-[#1D1D1F] sm:w-28"
               >
                 <option value="ALL">自动识别</option>
                 <option value="Movie">电影</option>
@@ -1198,12 +1310,12 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
                 onChange={(e) => setWebQuery(e.target.value)}
                 placeholder="例如：奥本海默、海街日记、百年孤独、新海诚、坂本龙一…"
                 required
-                className="flex-1 px-3 py-2 border border-[#CBD2DC] rounded-md bg-white text-[#111827]"
+                className="flex-1 px-4 py-2 border border-black/[0.08] rounded-full bg-[#F5F5F7] text-[#1D1D1F] placeholder:text-[#86868B]"
               />
               <button
                 type="submit"
                 disabled={webLoading}
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-[#2B4C7E] text-white font-medium rounded-md hover:bg-[#1E3A63] disabled:opacity-60 whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1.5 px-5 py-2 bg-[#0071E3] text-white font-medium rounded-full hover:bg-[#0077ED] disabled:opacity-60 transition-colors whitespace-nowrap"
               >
                 {webLoading ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1213,9 +1325,30 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
                 {webLoading ? '检索构建中…' : '检索并入库'}
               </button>
             </div>
-            {webError && <div className="text-xs text-[#9E4B2F]">{webError}</div>}
+            {webDisambig && (
+              <DisambiguationPicker
+                title={`「${webDisambig.query}」存在多个同名或相似项，请选择准确条目入库：`}
+                options={webDisambig.options}
+                loading={webLoading}
+                onPick={(opt) => {
+                  if (opt.remoteCandidate) {
+                    enrichCrudEntity(
+                      opt.remoteCandidate.name,
+                      opt.remoteCandidate.type,
+                      opt.remoteCandidate.wikidataId,
+                      {
+                        musicbrainzId: opt.remoteCandidate.musicbrainzId,
+                        creatorHint: opt.remoteCandidate.creatorHint,
+                      }
+                    );
+                  }
+                }}
+                onClose={() => setWebDisambig(null)}
+              />
+            )}
+            {webError && <div className="text-[12.5px] text-[#9E4B2F]">{webError}</div>}
             {webSources.length > 0 && (
-              <div className="text-[11px] text-[#697586] flex flex-wrap gap-x-3 gap-y-1">
+              <div className="text-[11.5px] text-[#6E6E73] flex flex-wrap gap-x-3 gap-y-1">
                 <span>参考来源：</span>
                 {webSources.map((s) => (
                   <a
@@ -1223,7 +1356,7 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
                     href={s.url}
                     target="_blank"
                     rel="noreferrer"
-                    className="text-[#2B4C7E] hover:underline truncate max-w-[220px]"
+                    className="text-[#0066CC] hover:underline truncate max-w-[220px]"
                   >
                     {s.title || s.url}
                   </a>
@@ -1233,20 +1366,20 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
           </form>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            <form onSubmit={handleCreateNode} className="bg-white border border-[#E3E7ED] rounded-lg p-5 space-y-3">
-              <h2 className="text-sm font-semibold text-[#111827]">新增图谱实体节点</h2>
-              <div className="grid grid-cols-2 gap-3 text-xs">
+            <form onSubmit={handleCreateNode} className="apple-surface rounded-[24px] p-6 space-y-4">
+              <h2 className="text-[16px] font-semibold text-[#1D1D1F]">新增图谱实体节点</h2>
+              <div className="grid grid-cols-2 gap-3 text-[13px]">
                 <input
                   value={newNodeName}
                   onChange={(e) => setNewNodeName(e.target.value)}
                   placeholder="实体名称，如：奥本海默"
                   required
-                  className="col-span-2 px-3 py-2 border border-[#CBD2DC] rounded-md"
+                  className="col-span-2 px-4 py-2 border border-black/[0.08] rounded-full bg-[#F5F5F7] text-[#1D1D1F]"
                 />
                 <select
                   value={newNodeType}
                   onChange={(e) => setNewNodeType(e.target.value as EntityType)}
-                  className="px-3 py-2 border border-[#CBD2DC] rounded-md bg-white"
+                  className="px-3.5 py-2 border border-black/[0.08] rounded-full bg-[#F5F5F7] text-[#1D1D1F]"
                 >
                   {PRIMARY_ENTITY_ORDER.map((t) => (
                     <option key={t} value={t}>
@@ -1258,17 +1391,17 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
                   value={newNodeYear}
                   onChange={(e) => setNewNodeYear(e.target.value)}
                   placeholder="年份"
-                  className="px-3 py-2 border border-[#CBD2DC] rounded-md tabular-nums"
+                  className="px-4 py-2 border border-black/[0.08] rounded-full bg-[#F5F5F7] tabular-nums"
                 />
                 <input
                   value={newNodeRating}
                   onChange={(e) => setNewNodeRating(e.target.value)}
                   placeholder="评分 (0-10)"
-                  className="px-3 py-2 border border-[#CBD2DC] rounded-md tabular-nums"
+                  className="px-4 py-2 border border-black/[0.08] rounded-full bg-[#F5F5F7] tabular-nums"
                 />
                 <button
                   type="submit"
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-[#2B4C7E] text-white font-medium rounded-md hover:bg-[#1E3A63]"
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-[#0071E3] text-white font-medium rounded-full hover:bg-[#0077ED] transition-colors"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   添加实体
@@ -1276,13 +1409,13 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
               </div>
             </form>
 
-            <form onSubmit={handleCreateEdge} className="bg-white border border-[#E3E7ED] rounded-lg p-5 space-y-3">
-              <h2 className="text-sm font-semibold text-[#111827]">新增跨域语义关系边</h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <form onSubmit={handleCreateEdge} className="apple-surface rounded-[24px] p-6 space-y-4">
+              <h2 className="text-[16px] font-semibold text-[#1D1D1F]">新增跨域语义关系边</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px]">
                 <select
                   value={edgeSrc}
                   onChange={(e) => setEdgeSrc(e.target.value)}
-                  className="px-3 py-2 border border-[#CBD2DC] rounded-md bg-white"
+                  className="px-3.5 py-2 border border-black/[0.08] rounded-full bg-[#F5F5F7] text-[#1D1D1F]"
                 >
                   {graphData.nodes.map((n) => (
                     <option key={n.id} value={n.id}>
@@ -1293,7 +1426,7 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
                 <select
                   value={edgeRel}
                   onChange={(e) => setEdgeRel(e.target.value as RelationType)}
-                  className="px-3 py-2 border border-[#CBD2DC] rounded-md bg-white"
+                  className="px-3.5 py-2 border border-black/[0.08] rounded-full bg-[#F5F5F7] text-[#1D1D1F]"
                 >
                   {ALL_RELATION_TYPES.map((r) => (
                     <option key={r} value={r}>
@@ -1304,7 +1437,7 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
                 <select
                   value={edgeDst}
                   onChange={(e) => setEdgeDst(e.target.value)}
-                  className="px-3 py-2 border border-[#CBD2DC] rounded-md bg-white"
+                  className="px-3.5 py-2 border border-black/[0.08] rounded-full bg-[#F5F5F7] text-[#1D1D1F]"
                 >
                   {graphData.nodes.map((n) => (
                     <option key={n.id} value={n.id}>
@@ -1314,7 +1447,7 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
                 </select>
                 <button
                   type="submit"
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-[#1E6B52] text-white font-medium rounded-md hover:bg-[#16523E]"
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-[#1D1D1F] text-white font-medium rounded-full hover:bg-[#333336] transition-colors"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   建立关系
@@ -1323,13 +1456,13 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
             </form>
           </div>
 
-          <div className="bg-white border border-[#E3E7ED] rounded-lg overflow-hidden">
-            <div className="p-4 border-b border-[#E3E7ED] flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
+          <div className="apple-surface rounded-[24px] overflow-hidden">
+            <div className="p-5 border-b border-black/[0.06] flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
                 <select
                   value={crudType}
                   onChange={(e) => setCrudType(e.target.value as 'ALL' | EntityType)}
-                  className="px-2.5 py-1.5 text-xs border border-[#CBD2DC] rounded-md bg-white"
+                  className="px-3.5 py-1.5 text-[12.5px] border border-black/[0.08] rounded-full bg-[#F5F5F7] text-[#1D1D1F]"
                 >
                   <option value="ALL">全部实体类型</option>
                   {PRIMARY_ENTITY_ORDER.map((t) => (
@@ -1338,48 +1471,48 @@ export const GraphManageView: React.FC<GraphManageViewProps> = ({
                     </option>
                   ))}
                 </select>
-                <span className="text-xs text-[#697586] tabular-nums">共 {crudNodes.length} 条记录</span>
+                <span className="text-[12.5px] text-[#6E6E73] tabular-nums">共 {crudNodes.length} 条记录</span>
               </div>
               <input
                 type="search"
                 value={crudSearch}
                 onChange={(e) => setCrudSearch(e.target.value)}
                 placeholder="筛选实体名称或 ID…"
-                className="px-3 py-1.5 text-xs border border-[#CBD2DC] rounded-md w-56"
+                className="px-4 py-1.5 text-[12.5px] border border-black/[0.08] rounded-full bg-[#F5F5F7] text-[#1D1D1F] placeholder:text-[#86868B] w-56"
               />
             </div>
             <div className="overflow-x-auto max-h-[420px]">
-              <table className="w-full text-left text-[12.5px] border-collapse">
-                <thead className="sticky top-0 bg-[#FAFBFD] border-b border-[#E3E7ED] text-[#5A6577]">
+              <table className="w-full text-left text-[13px] border-collapse">
+                <thead className="sticky top-0 bg-[#FBFBFD] border-b border-black/[0.06] text-[#6E6E73] text-[12px]">
                   <tr>
-                    <th className="py-2.5 px-4 font-medium">ID</th>
-                    <th className="py-2.5 px-3 font-medium">名称</th>
-                    <th className="py-2.5 px-3 font-medium">类型</th>
-                    <th className="py-2.5 px-3 font-medium">年份 / 评分</th>
-                    <th className="py-2.5 px-3 font-medium">来源</th>
-                    <th className="py-2.5 px-4 font-medium text-right">操作</th>
+                    <th className="py-3 px-5 font-medium">ID</th>
+                    <th className="py-3 px-3.5 font-medium">名称</th>
+                    <th className="py-3 px-3.5 font-medium">类型</th>
+                    <th className="py-3 px-3.5 font-medium">年份 / 评分</th>
+                    <th className="py-3 px-3.5 font-medium">来源</th>
+                    <th className="py-3 px-5 font-medium text-right">操作</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#EEF0F4]">
+                <tbody className="divide-y divide-black/[0.05]">
                   {crudNodes.map((n) => (
-                    <tr key={n.id} className="hover:bg-[#FAFBFD]">
-                      <td className="py-2 px-4 font-mono text-[11.5px] text-[#697586]">{n.id}</td>
-                      <td className="py-2 px-3 font-medium text-[#111827]">{n.name}</td>
-                      <td className="py-2 px-3" style={{ color: ENTITY_META[n.type].color }}>
+                    <tr key={n.id} className="hover:bg-[#F5F5F7]/70 transition-colors">
+                      <td className="py-2.5 px-5 font-mono text-[11.5px] text-[#86868B]">{n.id}</td>
+                      <td className="py-2.5 px-3.5 font-medium text-[#1D1D1F]">{n.name}</td>
+                      <td className="py-2.5 px-3.5" style={{ color: ENTITY_META[n.type].color }}>
                         {ENTITY_META[n.type].label}
                       </td>
-                      <td className="py-2 px-3 font-mono tabular-nums text-[#4B5565]">
+                      <td className="py-2.5 px-3.5 font-mono tabular-nums text-[#515154]">
                         {n.year ?? '-'} / {n.rating?.toFixed(1) ?? '-'}
                       </td>
-                      <td className="py-2 px-3 text-[#5A6577]">{n.source ?? '图谱内置'}</td>
-                      <td className="py-2 px-4 text-right">
+                      <td className="py-2.5 px-3.5 text-[#6E6E73]">{n.source ?? '图谱内置'}</td>
+                      <td className="py-2.5 px-5 text-right">
                         <button
                           type="button"
                           onClick={() => {
                             onDeleteNode(n.id);
                             onNotify(`已删除实体「${n.name}」并级联清理关联边`);
                           }}
-                          className="text-xs text-[#9E4B2F] hover:underline"
+                          className="text-[12px] text-[#9E4B2F] hover:underline"
                         >
                           删除
                         </button>

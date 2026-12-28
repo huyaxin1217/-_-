@@ -1,17 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
-import {
-  BarChart3,
-  Database,
-  GitBranch,
-  LayoutDashboard,
-  Menu,
-  Network,
-  RotateCcw,
-  Search,
-  Sparkles,
-  X,
-} from 'lucide-react';
+import { Menu, RotateCcw, Search, X } from 'lucide-react';
 import {
   AlignmentCandidate,
   CleanedImportItem,
@@ -75,15 +64,14 @@ function loadPersistedBuildLogs(): IncrementalBuildLog[] {
 const NAV_ITEMS: Array<{
   id: NavModule;
   label: string;
-  breadcrumb: string;
-  icon: typeof LayoutDashboard;
+  fullLabel: string;
 }> = [
-  { id: 'overview', label: '系统总览', breadcrumb: '系统总览与架构', icon: LayoutDashboard },
-  { id: 'data', label: '数据预处理', breadcrumb: '01 · 多源数据收集与预处理', icon: Database },
-  { id: 'kg_build', label: '知识图谱构建', breadcrumb: '02 · 本体设计与实体对齐', icon: GitBranch },
-  { id: 'graph', label: '图谱存储与查询', breadcrumb: '03 · 图数据库查询与维护', icon: Network },
-  { id: 'recommend', label: '跨域电影推荐', breadcrumb: '04 · 跨域推荐与可解释展示', icon: Sparkles },
-  { id: 'evaluate', label: '测试与分析', breadcrumb: '05 · 评测指标与消融分析', icon: BarChart3 },
+  { id: 'overview', label: '总览', fullLabel: '系统总览与架构' },
+  { id: 'data', label: '数据预处理', fullLabel: '多源数据收集与预处理' },
+  { id: 'kg_build', label: '图谱构建', fullLabel: '本体设计与实体对齐' },
+  { id: 'graph', label: '图谱查询', fullLabel: '图数据库查询与维护' },
+  { id: 'recommend', label: '跨域推荐', fullLabel: '跨域推荐与可解释展示' },
+  { id: 'evaluate', label: '测试分析', fullLabel: '评测指标与消融分析' },
 ];
 
 export default function App() {
@@ -130,7 +118,7 @@ export default function App() {
   }, [toast]);
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 8);
+    const onScroll = () => setScrolled(window.scrollY > 12);
     window.addEventListener('scroll', onScroll, { passive: true });
     onScroll();
     return () => window.removeEventListener('scroll', onScroll);
@@ -189,7 +177,6 @@ export default function App() {
         addedNodes++;
       }
 
-      // Auto-link creator(s) as Person nodes
       const creatorRaw = (item.creator || '').trim();
       if (creatorRaw && creatorRaw !== '未知创作者') {
         const creators = creatorRaw
@@ -235,7 +222,6 @@ export default function App() {
         }
       }
 
-      // Auto-link existing Genre ontology nodes
       const genreRaw = (item.genre || '').trim();
       if (genreRaw && genreRaw !== '综合') {
         const parts = genreRaw.split(/[/、,，\s]+/).map((g) => g.trim()).filter(Boolean);
@@ -249,7 +235,6 @@ export default function App() {
         }
       }
 
-      // Auto-link Era node for movies
       if (existingWork.type === 'Movie' && existingWork.year) {
         const eraId =
           existingWork.year < 1990
@@ -477,8 +462,6 @@ export default function App() {
     notify('已重置为初始跨域知识图谱演示数据');
   };
 
-  const currentNav = NAV_ITEMS.find((i) => i.id === activeModule) || NAV_ITEMS[0];
-
   const handleNavClick = (mod: NavModule) => {
     setActiveModule(mod);
     setMobileMenuOpen(false);
@@ -495,93 +478,126 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen flex bg-[#F5F6F8] text-[#111827]">
-        {/* Desktop Sidebar */}
-        <aside className="hidden lg:flex lg:flex-col lg:w-[248px] lg:shrink-0 bg-white border-r border-[#E3E7ED] sticky top-0 h-screen">
-          <div className="h-[60px] px-5 flex items-center border-b border-[#EEF0F4]">
-            <button
-              type="button"
-              onClick={() => handleNavClick('overview')}
-              className="text-[17px] font-bold tracking-tight text-[#111827] hover:text-[#2B4C7E] transition-colors whitespace-nowrap shrink-0"
-              style={{ fontFamily: 'var(--font-serif)' }}
-            >
-              影谱 · 跨域推荐
-            </button>
-          </div>
-
-          <nav className="flex-1 py-4 px-3 space-y-1 overflow-y-auto">
-            {NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const active = activeModule === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => handleNavClick(item.id)}
-                  className={`relative w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13.5px] font-medium transition-colors whitespace-nowrap ${
-                    active ? 'text-[#2B4C7E]' : 'text-[#4B5565] hover:text-[#111827] hover:bg-[#F5F6F8]'
-                  }`}
+      <div className="min-h-screen flex flex-col bg-[#F5F5F7] text-[#1D1D1F]">
+        {/* Apple-style Slim Sticky Frosted-Glass Top Navigation */}
+        <header
+          className={`sticky top-0 z-40 h-[52px] apple-glass-nav transition-colors duration-300 border-b ${
+            scrolled
+              ? 'border-black/[0.09] shadow-[0_1px_0_rgba(255,255,255,0.6)_inset]'
+              : 'border-black/[0.05]'
+          }`}
+        >
+          <div className="max-w-[1280px] h-full mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
+            {/* Zone 1: Brand Wordmark */}
+            <div className="flex items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                className="lg:hidden p-1.5 -ml-1.5 text-[#1D1D1F]/75 hover:text-[#1D1D1F] rounded-full transition-colors"
+                aria-label="打开导航菜单"
+              >
+                <Menu className="w-[18px] h-[18px]" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleNavClick('overview')}
+                className="flex items-baseline gap-2 group whitespace-nowrap shrink-0"
+              >
+                <span
+                  className="text-[17px] font-bold tracking-[-0.02em] text-[#1D1D1F] group-hover:opacity-75 transition-opacity"
+                  style={{ fontFamily: 'var(--font-serif)' }}
                 >
-                  {active && (
-                    <motion.span
-                      layoutId="sidebar-active-pill"
-                      transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                      className="absolute inset-0 rounded-lg bg-[#EEF3F9]"
-                      style={{ boxShadow: 'var(--shadow-nav-active)' }}
-                      aria-hidden="true"
-                    />
-                  )}
-                  <Icon className="w-4 h-4 shrink-0 relative z-10" />
-                  <span className="truncate relative z-10">{item.label}</span>
-                </button>
-              );
-            })}
-          </nav>
+                  影谱
+                </span>
+                <span className="hidden xl:inline text-[11px] font-normal text-[#6E6E73] tracking-wide">
+                  跨域推荐
+                </span>
+              </button>
+            </div>
 
-          <div className="p-4 border-t border-[#EEF0F4] text-[12px] text-[#5A6577] space-y-2.5 bg-[#FAFBFD]/60">
-            <div className="flex justify-between items-baseline tabular-nums">
-              <span>实体节点</span>
-              <span className="font-mono text-[12.5px] font-medium text-[#111827]">{stats.totalNodes}</span>
-            </div>
-            <div className="flex justify-between items-baseline tabular-nums">
-              <span>语义关系</span>
-              <span className="font-mono text-[12.5px] font-medium text-[#111827]">{stats.totalEdges}</span>
-            </div>
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.98 }}
-              onClick={handleResetDemo}
-              className="mt-1 w-full inline-flex items-center justify-center gap-1.5 py-2 px-2.5 text-xs border border-[#CBD2DC] bg-white rounded-lg text-[#4B5565] hover:text-[#111827] hover:border-[#9AA4B2] transition-colors whitespace-nowrap"
+            {/* Zone 2: Centered 6 Single-Line Navigation Links */}
+            <nav
+              aria-label="主导航"
+              className="hidden lg:flex items-center gap-1 xl:gap-2"
             >
-              <RotateCcw className="w-3 h-3" />
-              重置初始图谱
-            </motion.button>
-          </div>
-        </aside>
+              {NAV_ITEMS.map((item) => {
+                const active = activeModule === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleNavClick(item.id)}
+                    className={`relative px-3.5 py-1.5 text-[12.5px] transition-colors whitespace-nowrap shrink-0 ${
+                      active
+                        ? 'text-[#1D1D1F] font-semibold'
+                        : 'text-[#1D1D1F]/68 hover:text-[#1D1D1F] font-normal'
+                    }`}
+                  >
+                    {item.label}
+                    {active && (
+                      <motion.span
+                        layoutId="global-nav-underline"
+                        transition={{ type: 'spring', stiffness: 480, damping: 38 }}
+                        className="absolute left-3.5 right-3.5 -bottom-[9px] h-[1.5px] bg-[#1D1D1F] rounded-full"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
 
-        {/* Mobile Drawer */}
+            {/* Zone 3: Search Trigger & Single Capsule Primary CTA */}
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setPaletteOpen(true)}
+                aria-label="快速检索"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[12px] text-[#515154] hover:text-[#1D1D1F] rounded-full bg-black/[0.045] hover:bg-black/[0.08] transition-colors whitespace-nowrap shrink-0"
+              >
+                <Search className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">检索</span>
+                <kbd className="hidden md:inline font-mono text-[10px] text-[#6E6E73] pl-1 border-l border-black/10">
+                  ⌘K
+                </kbd>
+              </button>
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.96 }}
+                onClick={() =>
+                  handleNavClick(activeModule === 'recommend' ? 'evaluate' : 'recommend')
+                }
+                className="px-3.5 py-1.5 text-[12px] font-medium bg-[#0071E3] text-white rounded-full hover:bg-[#0077ED] transition-colors whitespace-nowrap shrink-0"
+              >
+                {activeModule === 'recommend' ? '评测分析' : '开始推荐'}
+              </motion.button>
+            </div>
+          </div>
+        </header>
+
+        {/* Mobile Full-Height Glass Sheet Drawer */}
         <AnimatePresence>
           {mobileMenuOpen && (
             <motion.div
-              className="fixed inset-0 z-50 lg:hidden bg-[#0F172A]/35 backdrop-blur-[2px] flex"
+              className="fixed inset-0 z-50 lg:hidden bg-black/25 backdrop-blur-sm flex"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.18 }}
+              transition={{ duration: 0.2 }}
               onClick={() => setMobileMenuOpen(false)}
             >
               <motion.aside
-                initial={{ x: -260 }}
+                initial={{ x: '-100%' }}
                 animate={{ x: 0 }}
-                exit={{ x: -260 }}
-                transition={{ duration: 0.24, ease: EASE_OUT_EXPO }}
-                className="w-[252px] bg-white h-full border-r border-[#E3E7ED] flex flex-col"
-                style={{ boxShadow: 'var(--shadow-float)' }}
+                exit={{ x: '-100%' }}
+                transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
+                className="w-[276px] max-w-[82vw] bg-[#FBFBFD]/95 backdrop-blur-2xl h-full border-r border-black/[0.08] flex flex-col"
+                style={{ boxShadow: 'var(--shadow-apple-float)' }}
                 onClick={(e) => e.stopPropagation()}
               >
-                <div className="h-[60px] px-5 flex items-center justify-between border-b border-[#EEF0F4]">
+                <div className="h-[52px] px-5 flex items-center justify-between border-b border-black/[0.06]">
                   <span
-                    className="text-[16px] font-bold text-[#111827] whitespace-nowrap"
+                    className="text-[16px] font-bold text-[#1D1D1F] whitespace-nowrap"
                     style={{ fontFamily: 'var(--font-serif)' }}
                   >
                     影谱 · 跨域推荐
@@ -589,138 +605,158 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setMobileMenuOpen(false)}
-                    className="p-1 text-[#5A6577] hover:text-[#111827]"
+                    className="p-1.5 -mr-1.5 text-[#515154] hover:text-[#1D1D1F] rounded-full"
                     aria-label="关闭菜单"
                   >
-                    <X className="w-5 h-5" />
+                    <X className="w-[18px] h-[18px]" />
                   </button>
                 </div>
-                <nav className="flex-1 py-4 px-3 space-y-1">
+
+                <nav className="flex-1 py-4 px-3 space-y-0.5 overflow-y-auto">
                   {NAV_ITEMS.map((item) => {
-                    const Icon = item.icon;
                     const active = activeModule === item.id;
                     return (
                       <button
                         key={item.id}
                         type="button"
                         onClick={() => handleNavClick(item.id)}
-                        className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[14px] font-medium whitespace-nowrap transition-colors ${
-                          active ? 'bg-[#EEF3F9] text-[#2B4C7E]' : 'text-[#4B5565] hover:bg-[#F5F6F8]'
+                        className={`w-full text-left px-4 py-3 rounded-2xl transition-colors ${
+                          active
+                            ? 'bg-white text-[#1D1D1F] font-semibold shadow-[0_1px_4px_rgba(0,0,0,0.06)]'
+                            : 'text-[#515154] hover:bg-black/[0.04] hover:text-[#1D1D1F]'
                         }`}
                       >
-                        <Icon className="w-4 h-4 shrink-0" />
-                        <span>{item.label}</span>
+                        <div className="text-[15px]">{item.label}</div>
+                        <div className="text-[11.5px] font-normal text-[#6E6E73] mt-0.5">
+                          {item.fullLabel}
+                        </div>
                       </button>
                     );
                   })}
                 </nav>
+
+                <div className="p-4 border-t border-black/[0.06] space-y-3 text-[12px] text-[#6E6E73]">
+                  <div className="flex justify-between tabular-nums px-1">
+                    <span>实体 {stats.totalNodes}</span>
+                    <span>关系 {stats.totalEdges}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleResetDemo();
+                      setMobileMenuOpen(false);
+                    }}
+                    className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-full bg-black/[0.05] text-[#1D1D1F] hover:bg-black/[0.09] transition-colors whitespace-nowrap"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    重置初始图谱
+                  </button>
+                </div>
               </motion.aside>
             </motion.div>
           )}
         </AnimatePresence>
 
-        {/* Main Content Area */}
-        <div className="flex-1 min-w-0 flex flex-col">
-          {/* Slim Scroll-Aware Top Bar */}
-          <header
-            className={`h-[60px] sticky top-0 z-30 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4 transition-all duration-200 border-b ${
-              scrolled
-                ? 'bg-white/88 backdrop-blur-md border-[#DCE1E9] shadow-[0_4px_20px_-14px_rgba(15,23,42,0.18)]'
-                : 'bg-[#F5F6F8]/80 backdrop-blur-sm border-[#E3E7ED]/80'
-            }`}
-          >
-            <div className="flex items-center gap-3 min-w-0">
+        {/* Main Content Canvas */}
+        <main className="flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-11">
+          <AnimatePresence mode="wait">
+            <PageStage pageKey={activeModule}>
+              {activeModule === 'overview' && (
+                <OverviewView graphData={graphData} stats={stats} onNavigate={handleNavClick} />
+              )}
+              {activeModule === 'data' && (
+                <DataPrepView
+                  existingNodeNames={existingNodeNames}
+                  onImportToGraph={handleImportNodes}
+                  onNotify={notify}
+                />
+              )}
+              {activeModule === 'kg_build' && (
+                <KgBuildView
+                  graphData={graphData}
+                  stats={stats}
+                  alignmentCandidates={alignments}
+                  incrementalLogs={incrementalLogs}
+                  onResolveAlignment={handleResolveAlignment}
+                  onAddExtractedTriple={handleAddExtractedTriple}
+                  onClearLogs={handleClearLogs}
+                  onNotify={notify}
+                />
+              )}
+              {activeModule === 'graph' && (
+                <GraphManageView
+                  graphData={graphData}
+                  focusedEntityId={focusedEntityId}
+                  onAddNode={handleAddNode}
+                  onDeleteNode={handleDeleteNode}
+                  onAddEdge={handleAddEdge}
+                  onDeleteEdge={handleDeleteEdge}
+                  onMergeEnriched={handleMergeEnriched}
+                  onNotify={notify}
+                />
+              )}
+              {activeModule === 'recommend' && (
+                <RecommendView
+                  graphData={graphData}
+                  onQuickAddEntity={handleQuickAddEntity}
+                  onMergeEnriched={handleMergeEnriched}
+                  onNotify={notify}
+                />
+              )}
+              {activeModule === 'evaluate' && (
+                <EvaluateView graphData={graphData} onNotify={notify} />
+              )}
+            </PageStage>
+          </AnimatePresence>
+        </main>
+
+        {/* Quiet Apple-Style Global Footer */}
+        <footer className="mt-8 border-t border-black/[0.06] bg-[#F5F5F7]">
+          <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-black/[0.06] text-[12px] text-[#6E6E73]">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                <span
+                  className="text-[14px] font-bold text-[#1D1D1F]"
+                  style={{ fontFamily: 'var(--font-serif)' }}
+                >
+                  影谱
+                </span>
+                <span className="tabular-nums">
+                  当前知识图谱：{stats.totalNodes} 个实体节点 · {stats.totalEdges} 条语义关系 ·{' '}
+                  {stats.crossDomainEdges} 条跨域桥接边
+                </span>
+              </div>
               <button
                 type="button"
-                onClick={() => setMobileMenuOpen(true)}
-                className="lg:hidden p-1.5 -ml-1.5 text-[#4B5565] hover:text-[#111827]"
-                aria-label="打开导航菜单"
+                onClick={handleResetDemo}
+                className="inline-flex items-center gap-1.5 self-start sm:self-auto px-3.5 py-1.5 rounded-full bg-white text-[#1D1D1F] border border-black/[0.08] hover:border-black/20 hover:bg-[#FBFBFD] transition-colors whitespace-nowrap shrink-0 text-[12px]"
               >
-                <Menu className="w-5 h-5" />
+                <RotateCcw className="w-3 h-3" />
+                重置初始图谱
               </button>
-              <div className="text-[13px] text-[#5A6577] truncate whitespace-nowrap">
-                <span className="hidden sm:inline">知识图谱跨域电影推荐系统</span>
-                <span className="hidden sm:inline mx-2 text-[#CBD2DC]">/</span>
-                <span className="font-medium text-[#111827]">{currentNav.breadcrumb}</span>
+            </div>
+
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 text-[11.5px] text-[#86868B]">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                {NAV_ITEMS.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleNavClick(item.id)}
+                    className={`hover:text-[#1D1D1F] transition-colors whitespace-nowrap ${
+                      activeModule === item.id ? 'text-[#1D1D1F] font-medium' : ''
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+              <div className="whitespace-nowrap">
+                基于知识图谱的跨域电影推荐系统 · 本地浏览器持久化原型
               </div>
             </div>
-
-            <div className="flex items-center gap-2.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => setPaletteOpen(true)}
-                className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 text-xs text-[#5A6577] bg-white border border-[#DCE1E9] rounded-lg hover:border-[#9AA4B2] hover:text-[#111827] transition-colors whitespace-nowrap shrink-0"
-              >
-                <Search className="w-3.5 h-3.5" />
-                <span>快速检索</span>
-                <kbd className="font-mono text-[10px] text-[#697586] pl-1 border-l border-[#E3E7ED]">
-                  ⌘K
-                </kbd>
-              </button>
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.97 }}
-                onClick={() => handleNavClick(activeModule === 'recommend' ? 'evaluate' : 'recommend')}
-                className="px-3.5 py-1.5 text-xs font-medium bg-[#2B4C7E] text-white rounded-lg hover:bg-[#1E3A63] transition-colors whitespace-nowrap shrink-0"
-                style={{ boxShadow: '0 1px 2px rgba(43, 76, 126, 0.25)' }}
-              >
-                {activeModule === 'recommend' ? '查看评测分析' : '生成推荐'}
-              </motion.button>
-            </div>
-          </header>
-
-          <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 lg:py-8 max-w-[1320px] w-full mx-auto">
-            <AnimatePresence mode="wait">
-              <PageStage pageKey={activeModule}>
-                {activeModule === 'overview' && (
-                  <OverviewView graphData={graphData} stats={stats} onNavigate={handleNavClick} />
-                )}
-                {activeModule === 'data' && (
-                  <DataPrepView
-                    existingNodeNames={existingNodeNames}
-                    onImportToGraph={handleImportNodes}
-                    onNotify={notify}
-                  />
-                )}
-                {activeModule === 'kg_build' && (
-                  <KgBuildView
-                    graphData={graphData}
-                    stats={stats}
-                    alignmentCandidates={alignments}
-                    incrementalLogs={incrementalLogs}
-                    onResolveAlignment={handleResolveAlignment}
-                    onAddExtractedTriple={handleAddExtractedTriple}
-                    onClearLogs={handleClearLogs}
-                    onNotify={notify}
-                  />
-                )}
-                {activeModule === 'graph' && (
-                  <GraphManageView
-                    graphData={graphData}
-                    focusedEntityId={focusedEntityId}
-                    onAddNode={handleAddNode}
-                    onDeleteNode={handleDeleteNode}
-                    onAddEdge={handleAddEdge}
-                    onDeleteEdge={handleDeleteEdge}
-                    onMergeEnriched={handleMergeEnriched}
-                    onNotify={notify}
-                  />
-                )}
-                {activeModule === 'recommend' && (
-                  <RecommendView
-                    graphData={graphData}
-                    onQuickAddEntity={handleQuickAddEntity}
-                    onMergeEnriched={handleMergeEnriched}
-                    onNotify={notify}
-                  />
-                )}
-                {activeModule === 'evaluate' && (
-                  <EvaluateView graphData={graphData} onNotify={notify} />
-                )}
-              </PageStage>
-            </AnimatePresence>
-          </main>
-        </div>
+          </div>
+        </footer>
 
         <CommandPalette
           open={paletteOpen}

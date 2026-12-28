@@ -249,7 +249,7 @@ export type NavModule =
 
 export type EnrichSourceModule = '跨域电影推荐' | '路径查找' | '数据维护';
 
-export type EnrichProvider = 'Wikidata公开库' | 'OpenLibrary公开库' | 'DeepSeek兜底';
+export type EnrichProvider = 'Wikidata公开库' | 'OpenLibrary公开库' | 'MusicBrainz公开库' | 'DeepSeek兜底';
 
 export interface EnrichSourceRef {
   url: string;

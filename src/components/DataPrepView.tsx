@@ -299,13 +299,16 @@ export const DataPrepView: React.FC<DataPrepViewProps> = ({
   };
 
   return (
-    <div className="space-y-6">
-      {/* Header Toolbar */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold text-[#111827]">多源数据收集与预处理流水线</h1>
-          <p className="text-sm text-[#5A6577] mt-1">
-            对电影、图书、音乐三域异构数据进行字段对齐、缺失值处理、重复记录消歧与异常边界修正（已支持直接上传 MovieLens <span className="font-mono text-xs">movies.csv</span>）
+    <div className="space-y-8">
+      {/* Apple Editorial Header Toolbar */}
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-5">
+        <div className="space-y-1.5">
+          <div className="text-[12px] font-medium text-[#6E6E73]">01 · 数据预处理</div>
+          <h1 className="text-[28px] sm:text-[34px] font-bold tracking-[-0.025em] leading-[1.15] text-[#1D1D1F]">
+            多源数据收集与清洗流水线
+          </h1>
+          <p className="text-[14.5px] text-[#6E6E73] max-w-2xl">
+            对电影、图书、音乐三域异构数据进行字段对齐、缺失值处理、重复记录消歧与异常修正（支持直接上传 MovieLens <span className="font-mono text-[13px] text-[#1D1D1F]">movies.csv</span>）。
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -322,15 +325,15 @@ export const DataPrepView: React.FC<DataPrepViewProps> = ({
               downloadCsvTemplate();
               onNotify('已下载 CSV 导入模板（可用 Excel 直接打开编辑）');
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-white border border-[#CBD2DC] text-[#4B5565] rounded-md hover:bg-[#F3F5F8] hover:text-[#111827] whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[12.5px] font-medium bg-white border border-black/[0.08] text-[#515154] rounded-full hover:bg-[#FBFBFD] hover:text-[#1D1D1F] transition-colors whitespace-nowrap shrink-0"
           >
             <Download className="w-3.5 h-3.5" />
-            下载 CSV 模板
+            CSV 模板
           </button>
           <button
             type="button"
             onClick={() => fileRef.current?.click()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-white border border-[#CBD2DC] text-[#111827] rounded-md hover:bg-[#F3F5F8] whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[12.5px] font-medium bg-white border border-black/[0.08] text-[#1D1D1F] rounded-full hover:bg-[#FBFBFD] transition-colors whitespace-nowrap shrink-0"
           >
             <Upload className="w-3.5 h-3.5" />
             导入 CSV / JSON
@@ -338,31 +341,31 @@ export const DataPrepView: React.FC<DataPrepViewProps> = ({
           <button
             type="button"
             onClick={handleExportJson}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-white border border-[#CBD2DC] text-[#111827] rounded-md hover:bg-[#F3F5F8] whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[12.5px] font-medium bg-white border border-black/[0.08] text-[#1D1D1F] rounded-full hover:bg-[#FBFBFD] transition-colors whitespace-nowrap shrink-0"
           >
             <Download className="w-3.5 h-3.5" />
-            导出统一数据
+            导出数据
           </button>
           <button
             type="button"
             onClick={handleSyncToGraph}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-[#2B4C7E] text-white rounded-md hover:bg-[#1E3A63] whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-[12.5px] font-medium bg-[#0071E3] text-white rounded-full hover:bg-[#0077ED] transition-colors whitespace-nowrap shrink-0"
           >
             <Plus className="w-3.5 h-3.5" />
-            {syncedOnce ? '再次同步至图谱' : '清洗结果写入图谱'}
+            {syncedOnce ? '再次同步图谱' : '写入图谱'}
           </button>
         </div>
       </div>
 
       {/* MovieLens Import Options Panel */}
       {mlPreview && (
-        <div className="bg-white border border-[#2B4C7E]/40 rounded-lg p-5 space-y-3">
+        <div className="apple-surface rounded-[24px] p-6 ring-1 ring-[#0071E3]/25 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
             <div>
-              <h2 className="text-sm font-semibold text-[#111827]">
+              <h2 className="text-[15px] font-semibold text-[#1D1D1F]">
                 已识别 MovieLens 电影数据集 · {mlPreview.fileName}
               </h2>
-              <p className="text-xs text-[#5A6577] mt-0.5 tabular-nums">
+              <p className="text-[12.5px] text-[#6E6E73] mt-0.5 tabular-nums">
                 共解析出 {mlPreview.totalCount.toLocaleString()} 部电影
                 {mlPreview.yearMin && mlPreview.yearMax ? `（年份跨度 ${mlPreview.yearMin}–${mlPreview.yearMax}）` : ''}
                 ，当前筛选命中 {mlMatchedCount.toLocaleString()} 部。已自动拆分年份、还原英文冠词并将类型译为中文；导演、评分、时长、国家保留真实空值供清洗规则演示。
@@ -371,19 +374,19 @@ export const DataPrepView: React.FC<DataPrepViewProps> = ({
             <button
               type="button"
               onClick={() => setMlPreview(null)}
-              className="text-xs text-[#697586] hover:text-[#111827] whitespace-nowrap shrink-0 self-start"
+              className="text-[12.5px] text-[#6E6E73] hover:text-[#1D1D1F] whitespace-nowrap shrink-0 self-start"
             >
               取消
             </button>
           </div>
 
-          <div className="flex flex-col md:flex-row md:items-center gap-3 text-xs">
-            <label className="flex items-center gap-2 text-[#4B5565]">
+          <div className="flex flex-col md:flex-row md:items-center gap-3 text-[12.5px]">
+            <label className="flex items-center gap-2 text-[#515154]">
               <span>导入条数</span>
               <select
                 value={mlLimit}
                 onChange={(e) => setMlLimit(Number(e.target.value))}
-                className="px-2.5 py-1.5 border border-[#CBD2DC] rounded-md bg-white text-[#111827] tabular-nums"
+                className="px-3 py-1.5 border border-black/[0.08] rounded-full bg-[#F5F5F7] text-[#1D1D1F] tabular-nums"
               >
                 <option value={50}>前 50 部（推荐演示）</option>
                 <option value={100}>前 100 部</option>
@@ -391,12 +394,12 @@ export const DataPrepView: React.FC<DataPrepViewProps> = ({
                 <option value={500}>前 500 部</option>
               </select>
             </label>
-            <label className="flex items-center gap-2 text-[#4B5565]">
+            <label className="flex items-center gap-2 text-[#515154]">
               <span>年份范围</span>
               <select
                 value={mlMinYear}
                 onChange={(e) => setMlMinYear(e.target.value)}
-                className="px-2.5 py-1.5 border border-[#CBD2DC] rounded-md bg-white text-[#111827]"
+                className="px-3 py-1.5 border border-black/[0.08] rounded-full bg-[#F5F5F7] text-[#1D1D1F]"
               >
                 <option value="2010">2010 年及以后</option>
                 <option value="2000">2000 年及以后</option>
@@ -404,12 +407,12 @@ export const DataPrepView: React.FC<DataPrepViewProps> = ({
                 <option value="ALL">全部年份</option>
               </select>
             </label>
-            <label className="flex items-center gap-2 text-[#4B5565]">
+            <label className="flex items-center gap-2 text-[#515154]">
               <span>选取顺序</span>
               <select
                 value={mlSortMode}
                 onChange={(e) => setMlSortMode(e.target.value as 'recent' | 'original')}
-                className="px-2.5 py-1.5 border border-[#CBD2DC] rounded-md bg-white text-[#111827]"
+                className="px-3 py-1.5 border border-black/[0.08] rounded-full bg-[#F5F5F7] text-[#1D1D1F]"
               >
                 <option value="recent">最新年份优先</option>
                 <option value="original">按原文件顺序</option>
@@ -418,7 +421,7 @@ export const DataPrepView: React.FC<DataPrepViewProps> = ({
             <button
               type="button"
               onClick={handleConfirmMovieLensImport}
-              className="md:ml-auto inline-flex items-center justify-center gap-1.5 px-4 py-1.5 bg-[#2B4C7E] text-white font-medium rounded-md hover:bg-[#1E3A63] whitespace-nowrap shrink-0"
+              className="md:ml-auto inline-flex items-center justify-center gap-1.5 px-5 py-2 bg-[#0071E3] text-white font-medium rounded-full hover:bg-[#0077ED] transition-colors whitespace-nowrap shrink-0"
             >
               <Upload className="w-3.5 h-3.5" />
               导入至待清洗队列
@@ -426,14 +429,14 @@ export const DataPrepView: React.FC<DataPrepViewProps> = ({
           </div>
 
           {mlSamplePreview.length > 0 && (
-            <div className="pt-2 border-t border-[#EEF0F4] text-[11px] text-[#5A6577] space-y-1">
-              <div className="font-medium text-[#4B5565]">转换预览（前 {mlSamplePreview.length} 条）：</div>
+            <div className="pt-3 border-t border-black/[0.06] text-[12px] text-[#6E6E73] space-y-1">
+              <div className="font-medium text-[#515154]">转换预览（前 {mlSamplePreview.length} 条）：</div>
               {mlSamplePreview.map((item) => (
                 <div key={item.rawId} className="flex flex-wrap items-center gap-x-2">
-                  <span className="font-mono text-[#697586]">{item.rawId}</span>
-                  <span className="text-[#111827] font-medium">{item.title}</span>
-                  <span className="tabular-nums text-[#4B5565]">{item.year ?? '无年份'}</span>
-                  <span className="text-[#2B4C7E]">{item.genre ?? '未标注类型'}</span>
+                  <span className="font-mono text-[#86868B]">{item.rawId}</span>
+                  <span className="text-[#1D1D1F] font-medium">{item.title}</span>
+                  <span className="tabular-nums text-[#515154]">{item.year ?? '无年份'}</span>
+                  <span className="text-[#0066CC]">{item.genre ?? '未标注类型'}</span>
                 </div>
               ))}
             </div>
@@ -442,14 +445,14 @@ export const DataPrepView: React.FC<DataPrepViewProps> = ({
       )}
 
       {/* One-Click Batch Collection from Public Knowledge Base */}
-      <div className="bg-white border border-[#E3E7ED] rounded-lg p-5 space-y-3">
+      <div className="apple-surface rounded-[24px] p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-sm font-semibold text-[#111827] flex items-center gap-1.5">
-              <Globe className="w-4 h-4 text-[#2B4C7E]" />
+            <h2 className="text-[16px] font-semibold text-[#1D1D1F] flex items-center gap-2">
+              <Globe className="w-4 h-4 text-[#0071E3]" />
               一键从公开知识库采集真实样本
             </h2>
-            <p className="text-xs text-[#697586] mt-0.5">
+            <p className="text-[12.5px] text-[#6E6E73] mt-0.5">
               无需爬虫，直接从 Wikidata / OpenLibrary 批量拉取真实作品加入待清洗列表；保留原始缺失项以便直观演示清洗与自动连线入库。
             </p>
           </div>
@@ -457,7 +460,7 @@ export const DataPrepView: React.FC<DataPrepViewProps> = ({
             <button
               type="button"
               onClick={handleResetRaw}
-              className="inline-flex items-center gap-1 text-xs text-[#5A6577] hover:text-[#111827] whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1 text-[12px] text-[#6E6E73] hover:text-[#1D1D1F] whitespace-nowrap shrink-0"
             >
               <RotateCcw className="w-3 h-3" />
               恢复初始样本
@@ -465,11 +468,11 @@ export const DataPrepView: React.FC<DataPrepViewProps> = ({
           )}
         </div>
 
-        <div className="flex flex-col sm:flex-row gap-2 text-xs">
+        <div className="flex flex-col sm:flex-row gap-2.5 text-[13px]">
           <select
             value={batchDomain}
             onChange={(e) => setBatchDomain(e.target.value as 'ALL' | 'Movie' | 'Book' | 'Music')}
-            className="px-2.5 py-2 border border-[#CBD2DC] rounded-md bg-white sm:w-28"
+            className="px-3.5 py-2 border border-black/[0.08] rounded-full bg-[#F5F5F7] text-[#1D1D1F] sm:w-28"
           >
             <option value="ALL">全部领域</option>
             <option value="Movie">电影</option>
@@ -486,13 +489,13 @@ export const DataPrepView: React.FC<DataPrepViewProps> = ({
               }
             }}
             placeholder="输入主题或创作者，如：宫崎骏、科幻、诺兰、村上春树…"
-            className="flex-1 px-3 py-2 border border-[#CBD2DC] rounded-md bg-white text-[#111827]"
+            className="flex-1 px-4 py-2 border border-black/[0.08] rounded-full bg-[#F5F5F7] text-[#1D1D1F] placeholder:text-[#86868B]"
           />
           <button
             type="button"
             disabled={batchLoading}
             onClick={() => handleBatchCollect()}
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-[#1E6B52] text-white font-medium rounded-md hover:bg-[#16523E] disabled:opacity-60 whitespace-nowrap shrink-0"
+            className="inline-flex items-center justify-center gap-1.5 px-5 py-2 bg-[#1D1D1F] text-white font-medium rounded-full hover:bg-[#333336] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
           >
             {batchLoading ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -503,8 +506,8 @@ export const DataPrepView: React.FC<DataPrepViewProps> = ({
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-          <span className="text-[#697586]">快捷尝试：</span>
+        <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
+          <span className="text-[#6E6E73]">快捷尝试：</span>
           {[
             { label: '宫崎骏', kw: '宫崎骏', domain: 'Movie' as const },
             { label: '科幻电影', kw: '科幻', domain: 'Movie' as const },
@@ -518,16 +521,16 @@ export const DataPrepView: React.FC<DataPrepViewProps> = ({
                 setBatchDomain(preset.domain);
                 setBatchKeyword(preset.kw);
               }}
-              className="px-2 py-0.5 border border-[#E3E7ED] rounded text-[#4B5565] hover:bg-[#F3F5F8] hover:text-[#111827] whitespace-nowrap shrink-0"
+              className="px-3 py-1 rounded-full bg-[#F5F5F7] text-[#515154] hover:bg-[#E8E8ED] hover:text-[#1D1D1F] transition-colors whitespace-nowrap shrink-0"
             >
               {preset.label}
             </button>
           ))}
         </div>
 
-        {batchError && <div className="text-xs text-[#9E4B2F]">{batchError}</div>}
+        {batchError && <div className="text-[12.5px] text-[#9E4B2F]">{batchError}</div>}
         {batchSources.length > 0 && (
-          <div className="text-[11px] text-[#697586] flex flex-wrap gap-x-3 gap-y-1">
+          <div className="text-[11.5px] text-[#6E6E73] flex flex-wrap gap-x-3 gap-y-1">
             <span>本次样本来源：</span>
             {batchSources.map((s) => (
               <a
@@ -535,7 +538,7 @@ export const DataPrepView: React.FC<DataPrepViewProps> = ({
                 href={s.url}
                 target="_blank"
                 rel="noreferrer"
-                className="text-[#2B4C7E] hover:underline truncate max-w-[200px]"
+                className="text-[#0066CC] hover:underline truncate max-w-[200px]"
               >
                 {s.title || s.url}
               </a>
@@ -546,23 +549,23 @@ export const DataPrepView: React.FC<DataPrepViewProps> = ({
 
       {/* Cleaning Rules + Summary KPIs */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-5 bg-white border border-[#E3E7ED] rounded-lg p-5 flex flex-col justify-between gap-4">
+        <div className="lg:col-span-5 apple-surface rounded-[24px] p-6 flex flex-col justify-between gap-4">
           <div>
-            <div className="flex items-center justify-between pb-3 border-b border-[#E3E7ED]">
-              <h2 className="text-sm font-semibold text-[#111827]">预处理规则配置</h2>
+            <div className="flex items-center justify-between pb-3.5 border-b border-black/[0.06]">
+              <h2 className="text-[16px] font-semibold text-[#1D1D1F]">预处理规则配置</h2>
               <button
                 type="button"
                 onClick={() => {
                   setRunStamp((s) => s + 1);
                   onNotify('已完成一轮多源数据清洗流水线计算');
                 }}
-                className="inline-flex items-center gap-1 text-xs font-medium text-[#2B4C7E] hover:underline whitespace-nowrap"
+                className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[#0066CC] hover:underline whitespace-nowrap"
               >
                 <Play className="w-3 h-3" />
                 重新执行
               </button>
             </div>
-            <div className="mt-3 space-y-2.5 text-sm">
+            <div className="mt-4 space-y-3 text-sm">
               {[
                 { key: 'normalizeFormat' as const, title: '标题与字段规范化', sub: '去除书名号、年份括注、OST 后缀与多余空格' },
                 { key: 'deduplicate' as const, title: '跨源重复记录去重', sub: '按规范化标题 + 领域键识别并合并重复条目' },
@@ -571,7 +574,7 @@ export const DataPrepView: React.FC<DataPrepViewProps> = ({
               ].map((item) => (
                 <label
                   key={item.key}
-                  className="flex items-start gap-2.5 cursor-pointer py-1"
+                  className="flex items-start gap-2.5 cursor-pointer py-0.5"
                 >
                   <input
                     type="checkbox"
@@ -579,27 +582,27 @@ export const DataPrepView: React.FC<DataPrepViewProps> = ({
                     onChange={(e) =>
                       setRules((prev) => ({ ...prev, [item.key]: e.target.checked }))
                     }
-                    className="mt-1 accent-[#2B4C7E]"
+                    className="mt-1 accent-[#0071E3]"
                   />
                   <div>
-                    <div className="text-[13px] font-medium text-[#111827]">{item.title}</div>
-                    <div className="text-[12px] text-[#697586]">{item.sub}</div>
+                    <div className="text-[13.5px] font-medium text-[#1D1D1F]">{item.title}</div>
+                    <div className="text-[12px] text-[#6E6E73]">{item.sub}</div>
                   </div>
                 </label>
               ))}
             </div>
           </div>
 
-          <div className="pt-3 border-t border-[#E3E7ED] flex items-center justify-between text-xs">
-            <span className="text-[#5A6577]">缺失值策略</span>
-            <div className="inline-flex items-center gap-1 p-0.5 bg-[#F2F4F7] rounded-md">
+          <div className="pt-4 border-t border-black/[0.06] flex items-center justify-between text-[12.5px]">
+            <span className="text-[#515154]">缺失值策略</span>
+            <div className="inline-flex items-center gap-0.5 p-0.5 bg-[#E8E8ED] rounded-full">
               <button
                 type="button"
                 onClick={() => setRules((r) => ({ ...r, missingStrategy: 'impute' }))}
-                className={`px-2.5 py-1 rounded text-xs font-medium whitespace-nowrap ${
+                className={`px-3 py-1 rounded-full text-[12px] font-medium whitespace-nowrap transition-colors ${
                   rules.missingStrategy === 'impute'
-                    ? 'bg-white text-[#111827] shadow-xs'
-                    : 'text-[#5A6577]'
+                    ? 'bg-white text-[#1D1D1F] shadow-xs'
+                    : 'text-[#515154]'
                 }`}
               >
                 域均值插补
@@ -607,10 +610,10 @@ export const DataPrepView: React.FC<DataPrepViewProps> = ({
               <button
                 type="button"
                 onClick={() => setRules((r) => ({ ...r, missingStrategy: 'drop' }))}
-                className={`px-2.5 py-1 rounded text-xs font-medium whitespace-nowrap ${
+                className={`px-3 py-1 rounded-full text-[12px] font-medium whitespace-nowrap transition-colors ${
                   rules.missingStrategy === 'drop'
-                    ? 'bg-white text-[#111827] shadow-xs'
-                    : 'text-[#5A6577]'
+                    ? 'bg-white text-[#1D1D1F] shadow-xs'
+                    : 'text-[#515154]'
                 }`}
               >
                 整行剔除
@@ -619,29 +622,29 @@ export const DataPrepView: React.FC<DataPrepViewProps> = ({
           </div>
         </div>
 
-        <div className="lg:col-span-7 bg-white border border-[#E3E7ED] rounded-lg p-5 flex flex-col gap-4">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pb-4 border-b border-[#E3E7ED]">
+        <div className="lg:col-span-7 apple-surface rounded-[24px] p-6 flex flex-col gap-5">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pb-5 border-b border-black/[0.06]">
             <div>
-              <div className="text-xs text-[#697586]">原始输入</div>
-              <div className="text-xl font-semibold text-[#111827] tabular-nums mt-0.5">
+              <div className="text-[12px] text-[#6E6E73]">原始输入</div>
+              <div className="text-[28px] font-bold tracking-[-0.025em] text-[#1D1D1F] tabular-nums mt-0.5 leading-none">
                 {pipelineOutput.summary.totalRaw}
               </div>
             </div>
             <div>
-              <div className="text-xs text-[#697586]">清洗修复</div>
-              <div className="text-xl font-semibold text-[#2B4C7E] tabular-nums mt-0.5">
+              <div className="text-[12px] text-[#6E6E73]">清洗修复</div>
+              <div className="text-[28px] font-bold tracking-[-0.025em] text-[#0071E3] tabular-nums mt-0.5 leading-none">
                 {pipelineOutput.summary.repaired}
               </div>
             </div>
             <div>
-              <div className="text-xs text-[#697586]">去重/剔除</div>
-              <div className="text-xl font-semibold text-[#9E4B2F] tabular-nums mt-0.5">
+              <div className="text-[12px] text-[#6E6E73]">去重/剔除</div>
+              <div className="text-[28px] font-bold tracking-[-0.025em] text-[#9E4B2F] tabular-nums mt-0.5 leading-none">
                 {pipelineOutput.summary.dropped}
               </div>
             </div>
             <div>
-              <div className="text-xs text-[#697586]">问题处理总数</div>
-              <div className="text-xl font-semibold text-[#1E6B52] tabular-nums mt-0.5">
+              <div className="text-[12px] text-[#6E6E73]">问题处理总数</div>
+              <div className="text-[28px] font-bold tracking-[-0.025em] text-[#1E6B52] tabular-nums mt-0.5 leading-none">
                 {pipelineOutput.summary.missingHandled +
                   pipelineOutput.summary.duplicatesRemoved +
                   pipelineOutput.summary.anomaliesHandled +
@@ -650,17 +653,25 @@ export const DataPrepView: React.FC<DataPrepViewProps> = ({
             </div>
           </div>
 
-          <div className="h-[205px] w-full">
+          <div className="h-[210px] w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartData} margin={{ top: 6, right: 12, left: -16, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#EDF0F4" vertical={false} />
-                <XAxis dataKey="domain" tick={{ fill: '#4B5565', fontSize: 12 }} axisLine={{ stroke: '#E3E7ED' }} tickLine={false} />
-                <YAxis tick={{ fill: '#697586', fontSize: 11 }} axisLine={false} tickLine={false} />
-                <Tooltip contentStyle={{ borderRadius: 6, border: '1px solid #E3E7ED', boxShadow: 'none', fontSize: 12 }} />
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,0,0,0.05)" vertical={false} />
+                <XAxis dataKey="domain" tick={{ fill: '#515154', fontSize: 12 }} axisLine={{ stroke: 'rgba(0,0,0,0.08)' }} tickLine={false} />
+                <YAxis tick={{ fill: '#86868B', fontSize: 11 }} axisLine={false} tickLine={false} />
+                <Tooltip
+                  cursor={{ fill: 'rgba(0,0,0,0.025)' }}
+                  contentStyle={{
+                    borderRadius: 14,
+                    border: '1px solid rgba(0,0,0,0.08)',
+                    boxShadow: '0 12px 30px -10px rgba(0,0,0,0.16)',
+                    fontSize: 12,
+                  }}
+                />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
-                <Bar dataKey="原始记录" fill="#CBD2DC" radius={[3, 3, 0, 0]} maxBarSize={28} />
-                <Bar dataKey="清洗后有效" fill="#2B4C7E" radius={[3, 3, 0, 0]} maxBarSize={28} />
-                <Bar dataKey="问题修复项" fill="#9E4B2F" radius={[3, 3, 0, 0]} maxBarSize={28} />
+                <Bar dataKey="原始记录" fill="#D2D2D7" radius={[6, 6, 0, 0]} maxBarSize={28} />
+                <Bar dataKey="清洗后有效" fill="#0071E3" radius={[6, 6, 0, 0]} maxBarSize={28} />
+                <Bar dataKey="问题修复项" fill="#9E4B2F" radius={[6, 6, 0, 0]} maxBarSize={28} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -668,31 +679,31 @@ export const DataPrepView: React.FC<DataPrepViewProps> = ({
       </div>
 
       {/* Cleaning Detail Table */}
-      <div className="bg-white border border-[#E3E7ED] rounded-lg overflow-hidden">
-        <div className="p-4 border-b border-[#E3E7ED] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      <div className="apple-surface rounded-[24px] overflow-hidden">
+        <div className="p-5 border-b border-black/[0.06] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center gap-1 p-0.5 bg-[#F2F4F7] rounded-md">
+            <div className="inline-flex items-center gap-0.5 p-0.5 bg-[#E8E8ED] rounded-full">
               {(['ALL', 'Movie', 'Book', 'Music'] as const).map((d) => (
                 <button
                   key={d}
                   type="button"
                   onClick={() => setDomainFilter(d)}
-                  className={`px-2.5 py-1 text-xs font-medium rounded whitespace-nowrap ${
-                    domainFilter === d ? 'bg-white text-[#111827] shadow-xs' : 'text-[#5A6577]'
+                  className={`px-3 py-1 text-[12px] font-medium rounded-full whitespace-nowrap transition-colors ${
+                    domainFilter === d ? 'bg-white text-[#1D1D1F] shadow-xs' : 'text-[#515154]'
                   }`}
                 >
                   {d === 'ALL' ? '全部领域' : d === 'Movie' ? '电影' : d === 'Book' ? '图书' : '音乐'}
                 </button>
               ))}
             </div>
-            <div className="inline-flex items-center gap-1 p-0.5 bg-[#F2F4F7] rounded-md">
+            <div className="inline-flex items-center gap-0.5 p-0.5 bg-[#E8E8ED] rounded-full">
               {(['ALL', 'repaired', 'dropped', 'kept'] as const).map((s) => (
                 <button
                   key={s}
                   type="button"
                   onClick={() => setStatusFilter(s)}
-                  className={`px-2.5 py-1 text-xs font-medium rounded whitespace-nowrap ${
-                    statusFilter === s ? 'bg-white text-[#111827] shadow-xs' : 'text-[#5A6577]'
+                  className={`px-3 py-1 text-[12px] font-medium rounded-full whitespace-nowrap transition-colors ${
+                    statusFilter === s ? 'bg-white text-[#1D1D1F] shadow-xs' : 'text-[#515154]'
                   }`}
                 >
                   {s === 'ALL' ? '全部状态' : s === 'repaired' ? '已修复' : s === 'dropped' ? '已剔除' : '原始合格'}
@@ -706,50 +717,50 @@ export const DataPrepView: React.FC<DataPrepViewProps> = ({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="搜索标题、创作者或原始编号…"
-            className="w-full lg:w-64 px-3 py-1.5 text-xs border border-[#CBD2DC] rounded-md bg-white text-[#111827]"
+            className="w-full lg:w-64 px-4 py-1.5 text-[12.5px] border border-black/[0.08] rounded-full bg-[#F5F5F7] text-[#1D1D1F] placeholder:text-[#86868B]"
           />
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-[13px] border-collapse">
             <thead>
-              <tr className="bg-[#FAFBFD] border-b border-[#E3E7ED] text-[12px] text-[#5A6577]">
-                <th className="py-2.5 px-4 font-medium whitespace-nowrap">编号</th>
-                <th className="py-2.5 px-3 font-medium whitespace-nowrap">领域</th>
-                <th className="py-2.5 px-3 font-medium whitespace-nowrap">原始标题 → 规范名称</th>
-                <th className="py-2.5 px-3 font-medium whitespace-nowrap">年份 / 评分 / 长度</th>
-                <th className="py-2.5 px-3 font-medium whitespace-nowrap">状态</th>
-                <th className="py-2.5 px-4 font-medium">清洗与修复日志</th>
+              <tr className="bg-[#FBFBFD] border-b border-black/[0.06] text-[12px] text-[#6E6E73]">
+                <th className="py-3 px-5 font-medium whitespace-nowrap">编号</th>
+                <th className="py-3 px-3.5 font-medium whitespace-nowrap">领域</th>
+                <th className="py-3 px-3.5 font-medium whitespace-nowrap">原始标题 → 规范名称</th>
+                <th className="py-3 px-3.5 font-medium whitespace-nowrap">年份 / 评分 / 长度</th>
+                <th className="py-3 px-3.5 font-medium whitespace-nowrap">状态</th>
+                <th className="py-3 px-5 font-medium">清洗与修复日志</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#EEF0F4]">
+            <tbody className="divide-y divide-black/[0.05]">
               {filteredResults.slice(0, visibleRows).map((row) => (
-                <tr key={row.raw.rawId} className="hover:bg-[#FAFBFD] transition-colors">
-                  <td className="py-2.5 px-4 font-mono text-[12px] text-[#5A6577] whitespace-nowrap">
+                <tr key={row.raw.rawId} className="hover:bg-[#F5F5F7]/70 transition-colors">
+                  <td className="py-3 px-5 font-mono text-[12px] text-[#6E6E73] whitespace-nowrap">
                     {row.raw.rawId}
                   </td>
-                  <td className="py-2.5 px-3 whitespace-nowrap text-[#4B5565]">
+                  <td className="py-3 px-3.5 whitespace-nowrap text-[#515154]">
                     {row.raw.domain === 'Movie' ? '电影' : row.raw.domain === 'Book' ? '图书' : '音乐'}
                   </td>
-                  <td className="py-2.5 px-3">
-                    <div className="font-medium text-[#111827]">
+                  <td className="py-3 px-3.5">
+                    <div className="font-medium text-[#1D1D1F]">
                       {row.unified ? row.unified.name : row.raw.title}
                     </div>
                     {row.unified && row.unified.name !== row.raw.title && (
-                      <div className="text-[11px] text-[#697586]">原始：{row.raw.title}</div>
+                      <div className="text-[11.5px] text-[#86868B]">原始：{row.raw.title}</div>
                     )}
                   </td>
-                  <td className="py-2.5 px-3 font-mono text-[12px] tabular-nums text-[#4B5565] whitespace-nowrap">
+                  <td className="py-3 px-3.5 font-mono text-[12px] tabular-nums text-[#515154] whitespace-nowrap">
                     {row.unified
                       ? `${row.unified.year} · ${row.unified.rating.toFixed(1)} · ${row.unified.duration}`
                       : `${row.raw.year ?? 'NULL'} · ${row.raw.rating ?? 'NULL'} · ${row.raw.durationOrLength ?? 'NULL'}`}
                   </td>
-                  <td className={`py-2.5 px-3 text-[12px] font-medium whitespace-nowrap ${statusLabel[row.status].cls}`}>
+                  <td className={`py-3 px-3.5 text-[12px] font-medium whitespace-nowrap ${statusLabel[row.status].cls}`}>
                     {statusLabel[row.status].text}
                   </td>
-                  <td className="py-2.5 px-4 text-[12px] text-[#4B5565]">
+                  <td className="py-3 px-5 text-[12px] text-[#515154]">
                     {row.issues.length === 0 ? (
-                      <span className="text-[#9AA4B2]">无异常，直接保留</span>
+                      <span className="text-[#86868B]">无异常，直接保留</span>
                     ) : (
                       row.issues.map((iss, idx) => (
                         <div key={idx} className="leading-snug">
@@ -765,22 +776,22 @@ export const DataPrepView: React.FC<DataPrepViewProps> = ({
           </table>
         </div>
         {filteredResults.length > visibleRows && (
-          <div className="px-4 py-3 border-t border-[#E3E7ED] bg-[#FAFBFD] flex items-center justify-between text-xs text-[#5A6577]">
+          <div className="px-5 py-3.5 border-t border-black/[0.06] bg-[#FBFBFD] flex items-center justify-between text-[12.5px] text-[#6E6E73]">
             <span className="tabular-nums">
               当前显示前 {visibleRows} 条，共 {filteredResults.length} 条记录
             </span>
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-4">
               <button
                 type="button"
                 onClick={() => setVisibleRows((v) => v + 100)}
-                className="text-[#2B4C7E] font-medium hover:underline whitespace-nowrap"
+                className="text-[#0066CC] font-medium hover:underline whitespace-nowrap"
               >
                 再显示 100 条
               </button>
               <button
                 type="button"
                 onClick={() => setVisibleRows(filteredResults.length)}
-                className="text-[#4B5565] hover:text-[#111827] hover:underline whitespace-nowrap"
+                className="text-[#515154] hover:text-[#1D1D1F] hover:underline whitespace-nowrap"
               >
                 展开全部
               </button>
@@ -790,29 +801,31 @@ export const DataPrepView: React.FC<DataPrepViewProps> = ({
       </div>
 
       {/* Unified Schema Mapping Reference */}
-      <div className="bg-white border border-[#E3E7ED] rounded-lg overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-[#E3E7ED]">
-          <h2 className="text-sm font-semibold text-[#111827]">多源异构数据统一字段映射规范</h2>
+      <div className="apple-surface rounded-[24px] overflow-hidden">
+        <div className="px-6 py-5 border-b border-black/[0.06]">
+          <h2 className="text-[17px] font-semibold tracking-[-0.01em] text-[#1D1D1F]">
+            多源异构数据统一字段映射规范
+          </h2>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-[12.5px] border-collapse">
+          <table className="w-full text-left text-[13px] border-collapse">
             <thead>
-              <tr className="bg-[#FAFBFD] border-b border-[#E3E7ED] text-[#5A6577]">
-                <th className="py-2.5 px-5 font-medium">统一字段</th>
-                <th className="py-2.5 px-3 font-medium">电影数据源 (TMDB/豆瓣)</th>
-                <th className="py-2.5 px-3 font-medium">图书数据源 (OpenLibrary/豆瓣)</th>
-                <th className="py-2.5 px-3 font-medium">音乐数据源 (MusicBrainz/网易云)</th>
-                <th className="py-2.5 px-5 font-medium">标准化规则</th>
+              <tr className="bg-[#FBFBFD] border-b border-black/[0.06] text-[12px] text-[#6E6E73]">
+                <th className="py-3 px-6 font-medium">统一字段</th>
+                <th className="py-3 px-3.5 font-medium">电影数据源 (TMDB/豆瓣)</th>
+                <th className="py-3 px-3.5 font-medium">图书数据源 (OpenLibrary/豆瓣)</th>
+                <th className="py-3 px-3.5 font-medium">音乐数据源 (MusicBrainz/网易云)</th>
+                <th className="py-3 px-6 font-medium">标准化规则</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#EEF0F4]">
+            <tbody className="divide-y divide-black/[0.05]">
               {SCHEMA_MAPPING.map((m) => (
-                <tr key={m.unified}>
-                  <td className="py-2.5 px-5 font-mono text-[#2B4C7E] font-medium">{m.unified}</td>
-                  <td className="py-2.5 px-3 text-[#4B5565]">{m.movie}</td>
-                  <td className="py-2.5 px-3 text-[#4B5565]">{m.book}</td>
-                  <td className="py-2.5 px-3 text-[#4B5565]">{m.music}</td>
-                  <td className="py-2.5 px-5 text-[#5A6577]">{m.note}</td>
+                <tr key={m.unified} className="hover:bg-[#F5F5F7]/65 transition-colors">
+                  <td className="py-3 px-6 font-mono text-[#0066CC] font-medium">{m.unified}</td>
+                  <td className="py-3 px-3.5 text-[#515154]">{m.movie}</td>
+                  <td className="py-3 px-3.5 text-[#515154]">{m.book}</td>
+                  <td className="py-3 px-3.5 text-[#515154]">{m.music}</td>
+                  <td className="py-3 px-6 text-[#6E6E73]">{m.note}</td>
                 </tr>
               ))}
             </tbody>

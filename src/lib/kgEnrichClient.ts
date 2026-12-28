@@ -72,7 +72,8 @@ export interface MergeEnrichedResult {
 export interface RemoteEntityCandidate {
   id: string;
   wikidataId?: string;
-  source: 'Wikidata公开库' | 'OpenLibrary公开库';
+  musicbrainzId?: string;
+  source: 'Wikidata公开库' | 'OpenLibrary公开库' | 'MusicBrainz公开库';
   name: string;
   enName?: string;
   type: 'Movie' | 'Book' | 'Music' | 'Person';
@@ -100,12 +101,19 @@ export async function fetchRemoteCandidates(
 export async function fetchEnrichedEntity(
   query: string,
   typeHint: string = 'ALL',
-  wikidataId?: string
+  wikidataId?: string,
+  extra?: { musicbrainzId?: string; creatorHint?: string }
 ): Promise<EnrichedPayload> {
   const res = await fetch('/api/kg/enrich', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query, typeHint, wikidataId }),
+    body: JSON.stringify({
+      query,
+      typeHint,
+      wikidataId,
+      musicbrainzId: extra?.musicbrainzId,
+      creatorHint: extra?.creatorHint,
+    }),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -180,17 +188,39 @@ export function mergeEnrichedIntoGraph(
   let addedNodesCount = 0;
   let addedEdgesCount = 0;
 
+  const getNodeExternalId = (id: string): string | null => {
+    const wd = id.match(/(?:^|_)(Q\d+)$/);
+    if (wd) return wd[1];
+    const mb = id.match(/(?:^|_)(mb_[0-9a-f-]{8,36})$/i);
+    if (mb) return mb[1];
+    return null;
+  };
+
+  const getExistingCreators = (nodeId: string): string[] => {
+    const creatorRels: RelationType[] = ['COMPOSED_BY', 'DIRECTED_BY', 'WRITTEN_BY'];
+    const out: string[] = [];
+    for (const e of nextEdges) {
+      if (e.source !== nodeId || !creatorRels.includes(e.type)) continue;
+      const target = nextNodes.find((n) => n.id === e.target);
+      if (target) out.push(target.name.trim().toLowerCase());
+    }
+    return out;
+  };
+
   const findByNameAndType = (
     name: string,
     type: EntityNode['type'],
     year?: number,
-    externalId?: string
+    externalId?: string,
+    creatorNames: string[] = []
   ): EntityNode | undefined => {
     if (externalId) {
-      const byExt = nextNodes.find((n) => n.id.includes(externalId));
+      const byExt = nextNodes.find((n) => getNodeExternalId(n.id) === externalId);
       if (byExt) return byExt;
     }
     const clean = name.trim().toLowerCase();
+    const incomingCreators = creatorNames.map((c) => c.trim().toLowerCase()).filter(Boolean);
+
     return nextNodes.find((n) => {
       if (n.type !== type) return false;
       const nameHit =
@@ -198,8 +228,25 @@ export function mergeEnrichedIntoGraph(
         (n.enName && n.enName.toLowerCase() === clean) ||
         (n.aliases || []).some((a) => a.toLowerCase() === clean);
       if (!nameHit) return false;
+
+      // Distinct external IDs (e.g. two Wikidata QIDs or two MusicBrainz recordings) -> keep separate!
+      const existingExt = getNodeExternalId(n.id);
+      if (externalId && existingExt && existingExt !== externalId) return false;
+
       // Same title + same type, but clearly different release years (e.g. 1984 vs 2021 Dune) -> keep separate!
       if (year && n.year && Math.abs(n.year - year) > 1) return false;
+
+      // Same title + same type, both have known creators with zero overlap -> keep separate!
+      if (incomingCreators.length > 0 && (type === 'Music' || type === 'Movie' || type === 'Book')) {
+        const existingCreators = getExistingCreators(n.id);
+        if (existingCreators.length > 0) {
+          const overlaps = incomingCreators.some((ic) =>
+            existingCreators.some((ec) => ec === ic || ec.includes(ic) || ic.includes(ec))
+          );
+          if (!overlaps) return false;
+        }
+      }
+
       return true;
     });
   };
@@ -233,6 +280,7 @@ export function mergeEnrichedIntoGraph(
 
   const mapProviderToDomainSource = (provider?: EnrichProvider): DomainSource => {
     if (provider === 'OpenLibrary公开库') return '豆瓣读书/OpenLibrary';
+    if (provider === 'MusicBrainz公开库') return '网易云音乐/MusicBrainz';
     if (provider === 'DeepSeek兜底') return 'DeepSeek补全';
     return 'Wikidata对齐';
   };
@@ -250,9 +298,10 @@ export function mergeEnrichedIntoGraph(
       description?: string;
     },
     provider?: EnrichProvider,
-    externalId?: string
+    externalId?: string,
+    creatorNames: string[] = []
   ): EntityNode => {
-    const existing = findByNameAndType(spec.name, spec.type, spec.year, externalId);
+    const existing = findByNameAndType(spec.name, spec.type, spec.year, externalId, creatorNames);
     if (existing) return existing;
     const prefix =
       spec.type === 'Movie'
@@ -339,7 +388,14 @@ export function mergeEnrichedIntoGraph(
     const wdMatch = (payload.sources || [])
       .map((s) => s.url.match(/wikidata\.org\/wiki\/(Q\d+)$/)?.[1])
       .find(Boolean);
-    const pNode = upsertEntity(payload.primary, payload.provider, wdMatch);
+    const mbMatch = (payload.sources || [])
+      .map((s) => s.url.match(/musicbrainz\.org\/recording\/([0-9a-f-]{36})$/i)?.[1])
+      .find(Boolean);
+    const externalId = wdMatch || (mbMatch ? `mb_${mbMatch.slice(0, 12)}` : undefined);
+    const primaryCreators = payload.related
+      .filter((r) => r.direction === 'out' && (r.relation === 'COMPOSED_BY' || r.relation === 'DIRECTED_BY' || r.relation === 'WRITTEN_BY'))
+      .map((r) => r.entity.name);
+    const pNode = upsertEntity(payload.primary, payload.provider, externalId, primaryCreators);
     primaryNodes.push(pNode);
 
     for (const gName of payload.genres) {

@@ -152,6 +152,23 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
     return m;
   }, [graphData.nodes]);
 
+  const creatorHintByNodeId = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const e of graphData.edges) {
+      if (e.type !== 'COMPOSED_BY' && e.type !== 'DIRECTED_BY' && e.type !== 'WRITTEN_BY') continue;
+      const target = nodeMap.get(e.target);
+      if (!target) continue;
+      const list = map.get(e.source) || [];
+      if (!list.includes(target.name)) list.push(target.name);
+      map.set(e.source, list);
+    }
+    const out = new Map<string, string>();
+    for (const [k, names] of map.entries()) {
+      out.set(k, names.slice(0, 2).join(' / '));
+    }
+    return out;
+  }, [graphData.edges, nodeMap]);
+
   const allGenres = useMemo(
     () => graphData.nodes.filter((n) => n.type === 'Genre').map((n) => n.name),
     [graphData.nodes]
@@ -350,12 +367,17 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
     onNotify(`已反馈喜欢《${name}》，已更新历史交互并实时刷新榜单`);
   };
 
-  const enrichAndAddSeed = async (q: string, typeHint: string, wikidataId?: string) => {
+  const enrichAndAddSeed = async (
+    q: string,
+    typeHint: string,
+    wikidataId?: string,
+    extra?: { musicbrainzId?: string; creatorHint?: string }
+  ) => {
     setEnrichLoading(true);
     setApiError(null);
     setRemoteDisambig(null);
     try {
-      const payload = await fetchEnrichedEntity(q, typeHint, wikidataId);
+      const payload = await fetchEnrichedEntity(q, typeHint, wikidataId, extra);
       const merged = onMergeEnriched([payload], {
         sourceModule: '跨域电影推荐',
         query: q,
@@ -422,7 +444,15 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
         onNotify(`找到 ${candidates.length} 个同名/相似候选，请点击选择准确条目`);
         return;
       }
-      await enrichAndAddSeed(q, candidates[0]?.type || searchDomain, candidates[0]?.wikidataId);
+      await enrichAndAddSeed(
+        q,
+        candidates[0]?.type || searchDomain,
+        candidates[0]?.wikidataId,
+        {
+          musicbrainzId: candidates[0]?.musicbrainzId,
+          creatorHint: candidates[0]?.creatorHint,
+        }
+      );
     } catch (err) {
       const msg = err instanceof Error ? err.message : '联网检索失败';
       setApiError(msg);
@@ -540,16 +570,19 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
   }, [explainItem, graphData, nodeMap]);
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold text-[#111827]">跨域电影推荐与可解释展示</h1>
-          <p className="text-sm text-[#5A6577] mt-1">
-            支持实时搜索联想与自然语言偏好解析，结合图书、音乐、电影及人物多跳路径推理生成推荐
+    <div className="space-y-8">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-5">
+        <div className="space-y-1.5">
+          <div className="text-[12px] font-medium text-[#6E6E73]">04 · 跨域推荐</div>
+          <h1 className="text-[28px] sm:text-[34px] font-bold tracking-[-0.025em] leading-[1.15] text-[#1D1D1F]">
+            跨域电影推荐工作台
+          </h1>
+          <p className="text-[14.5px] text-[#6E6E73] max-w-2xl">
+            支持实时搜索联想与自然语言偏好解析，结合图书、音乐、电影及人物多跳路径推理生成可解释推荐。
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-1 p-1 bg-[#E9EDF3] rounded-lg self-start">
+        <div className="inline-flex items-center gap-0.5 p-1 bg-[#E8E8ED] rounded-full self-start">
           {[
             { id: 'results' as const, label: '推荐工作台' },
             { id: 'algorithm' as const, label: '算法流程与公式' },
@@ -560,15 +593,16 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => setSubTab(tab.id)}
-                className={`relative px-3.5 py-1.5 text-xs font-medium rounded-md whitespace-nowrap transition-colors ${
-                  active ? 'text-[#111827]' : 'text-[#5A6577] hover:text-[#111827]'
+                className={`relative px-4 py-1.5 text-[12.5px] font-medium rounded-full whitespace-nowrap transition-colors ${
+                  active ? 'text-[#1D1D1F]' : 'text-[#515154] hover:text-[#1D1D1F]'
                 }`}
               >
                 {active && (
                   <motion.span
                     layoutId="recommend-subtab-pill"
                     transition={{ type: 'spring', stiffness: 480, damping: 36 }}
-                    className="absolute inset-0 bg-white rounded-md shadow-xs"
+                    className="absolute inset-0 bg-white rounded-full"
+                    style={{ boxShadow: 'var(--shadow-apple-pill)' }}
                     aria-hidden="true"
                   />
                 )}
@@ -584,17 +618,17 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
           {/* Left Panel: User Preference Input & Parameters */}
           <aside className="xl:col-span-4 space-y-5">
             {/* Smart Cross-Domain Input Card (Search Combobox + Natural Language Parser) */}
-            <div className="bg-white border border-[#E3E7ED] rounded-lg p-5 space-y-3.5">
+            <div className="apple-surface rounded-[24px] p-6 space-y-4">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold text-[#111827]">输入你的兴趣偏好</h2>
-                <div className="inline-flex items-center gap-0.5 p-0.5 bg-[#F2F4F7] rounded-md">
+                <h2 className="text-[16px] font-semibold text-[#1D1D1F]">输入兴趣偏好</h2>
+                <div className="inline-flex items-center gap-0.5 p-0.5 bg-[#E8E8ED] rounded-full">
                   <button
                     type="button"
                     onClick={() => setInputMode('search')}
-                    className={`px-2.5 py-1 text-[11.5px] font-medium rounded whitespace-nowrap ${
+                    className={`px-3 py-1 text-[11.5px] font-medium rounded-full whitespace-nowrap transition-colors ${
                       inputMode === 'search'
-                        ? 'bg-white text-[#111827] shadow-xs'
-                        : 'text-[#5A6577]'
+                        ? 'bg-white text-[#1D1D1F] shadow-xs'
+                        : 'text-[#515154]'
                     }`}
                   >
                     搜作品/人物
@@ -602,10 +636,10 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setInputMode('nl')}
-                    className={`px-2.5 py-1 text-[11.5px] font-medium rounded whitespace-nowrap ${
+                    className={`px-3 py-1 text-[11.5px] font-medium rounded-full whitespace-nowrap transition-colors ${
                       inputMode === 'nl'
-                        ? 'bg-white text-[#111827] shadow-xs'
-                        : 'text-[#5A6577]'
+                        ? 'bg-white text-[#1D1D1F] shadow-xs'
+                        : 'text-[#515154]'
                     }`}
                   >
                     一句话描述
@@ -624,10 +658,10 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                           setSearchDomain(d.id);
                           setDropdownOpen(true);
                         }}
-                        className={`px-2 py-1 text-[11px] rounded border transition-colors whitespace-nowrap ${
+                        className={`px-2.5 py-1 text-[11.5px] rounded-full transition-colors whitespace-nowrap ${
                           searchDomain === d.id
-                            ? 'bg-[#EEF3F9] border-[#2B4C7E]/45 text-[#2B4C7E] font-medium'
-                            : 'bg-white border-[#E3E7ED] text-[#5A6577] hover:bg-[#FAFBFD]'
+                            ? 'bg-[#1D1D1F] text-white font-medium'
+                            : 'bg-[#F5F5F7] text-[#515154] hover:bg-[#E8E8ED]'
                         }`}
                       >
                         {d.label}
@@ -636,7 +670,7 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                   </div>
 
                   <div className="relative">
-                    <Search className="w-3.5 h-3.5 text-[#697586] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Search className="w-3.5 h-3.5 text-[#86868B] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="text"
                       value={searchQuery}
@@ -647,7 +681,7 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                       }}
                       onKeyDown={handleSearchKeyDown}
                       placeholder="输入书名、歌名、片名或人物（如：三体、久石让）"
-                      className="w-full pl-8 pr-8 py-2 text-[13px] border border-[#CBD2DC] rounded-md bg-white text-[#111827] placeholder:text-[#9AA4B2]"
+                      className="w-full pl-9 pr-8 py-2 text-[13px] border border-black/[0.08] rounded-full bg-[#F5F5F7] text-[#1D1D1F] placeholder:text-[#86868B]"
                     />
                     {searchQuery && (
                       <button
@@ -670,44 +704,47 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                               type="button"
                               onMouseEnter={() => setActiveIdx(idx)}
                               onClick={() => handlePickEntity(node)}
-                              className={`w-full text-left px-3 py-2 flex items-center justify-between gap-2 text-[12.5px] transition-colors ${
-                                idx === activeIdx ? 'bg-[#EEF3F9]' : 'hover:bg-[#FAFBFD]'
+                              className={`w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-2 text-[12.5px] transition-colors ${
+                                idx === activeIdx ? 'bg-[#0071E3]/[0.08]' : 'hover:bg-[#F5F5F7]'
                               }`}
                             >
                               <div className="min-w-0">
-                                <div className="font-medium text-[#111827] truncate">
+                                <div className="font-medium text-[#1D1D1F] truncate">
                                   {node.name}
                                   {node.enName && node.enName !== node.name && (
-                                    <span className="text-[11px] font-normal text-[#697586] ml-1.5">
+                                    <span className="text-[11px] font-normal text-[#6E6E73] ml-1.5">
                                       {node.enName}
                                     </span>
                                   )}
                                 </div>
-                                <div className="text-[11px] text-[#697586] truncate">
+                                <div className="text-[11px] text-[#6E6E73] truncate">
                                   <span style={{ color: ENTITY_META[node.type].color }}>
                                     {ENTITY_META[node.type].label}
                                   </span>
+                                  {creatorHintByNodeId.get(node.id)
+                                    ? ` · ${creatorHintByNodeId.get(node.id)}`
+                                    : ''}
                                   {node.role ? ` · ${node.role}` : ''}
                                   {node.year ? ` · ${node.year}` : ''}
                                   {node.rating ? ` · ${node.rating.toFixed(1)}分` : ''}
                                 </div>
                               </div>
-                              <Plus className="w-3.5 h-3.5 text-[#2B4C7E] shrink-0" />
+                              <Plus className="w-3.5 h-3.5 text-[#0071E3] shrink-0" />
                             </button>
                           ))}
 
                         {searchQuery.trim() && (
-                          <div className="p-2.5 bg-[#FAFBFD] space-y-1.5 text-[12px]">
+                          <div className="p-2.5 bg-[#F5F5F7]/75 space-y-1.5 text-[12px]">
                             {searchResults.length === 0 && (
-                              <div className="text-[#5A6577] px-0.5">
-                                本地图谱暂未收录「<span className="text-[#111827] font-medium">{searchQuery}</span>」
+                              <div className="text-[#515154] px-0.5">
+                                本地图谱暂未收录「<span className="text-[#1D1D1F] font-medium">{searchQuery}</span>」
                               </div>
                             )}
                             <button
                               type="button"
                               onClick={() => handleWebLookupAndAdd(searchQuery)}
                               disabled={enrichLoading}
-                              className="w-full py-1.5 px-2.5 text-xs font-medium bg-[#2B4C7E] text-white rounded hover:bg-[#1E3A63] disabled:opacity-60 inline-flex items-center justify-center gap-1.5"
+                              className="w-full py-2 px-3 text-xs font-medium bg-[#0071E3] text-white rounded-full hover:bg-[#0077ED] transition-colors disabled:opacity-60 inline-flex items-center justify-center gap-1.5"
                             >
                               {enrichLoading ? (
                                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -722,7 +759,7 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => handleOpenFallbackForQuery(searchQuery)}
-                                className="w-full py-1 px-2.5 text-[11.5px] border border-[#CBD2DC] bg-white text-[#4B5565] rounded hover:bg-[#F3F5F8]"
+                                className="w-full py-1.5 px-3 text-[11.5px] border border-black/[0.08] bg-white text-[#515154] rounded-full hover:bg-[#F5F5F7] transition-colors"
                               >
                                 离线手动补充标签兜底
                               </button>
@@ -743,7 +780,11 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                           enrichAndAddSeed(
                             opt.remoteCandidate.name,
                             opt.remoteCandidate.type,
-                            opt.remoteCandidate.wikidataId
+                            opt.remoteCandidate.wikidataId,
+                            {
+                              musicbrainzId: opt.remoteCandidate.musicbrainzId,
+                              creatorHint: opt.remoteCandidate.creatorHint,
+                            }
                           );
                         }
                       }}
@@ -752,12 +793,12 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                   )}
 
                   {enrichLoading && (
-                    <div className="text-[11.5px] text-[#2B4C7E] flex items-center gap-1.5">
+                    <div className="text-[11.5px] text-[#0071E3] flex items-center gap-1.5">
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                       正在联网检索作品元数据及跨领域关联…
                     </div>
                   )}
-                  <div className="text-[11px] text-[#697586]">
+                  <div className="text-[11px] text-[#86868B]">
                     支持本地模糊联想；遇到同名电影、图书或音乐会自动列出候选供你选择。
                   </div>
                 </div>
@@ -768,7 +809,7 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                     onChange={(e) => setNlText(e.target.value)}
                     rows={3}
                     placeholder="例如：最近在读《三体》，爱听汉斯·季默配乐，想看震撼烧脑的科幻电影…"
-                    className="w-full p-2.5 text-[12.5px] leading-relaxed border border-[#CBD2DC] rounded-md bg-[#FAFBFD] text-[#111827]"
+                    className="w-full p-3 text-[12.5px] leading-relaxed border border-transparent rounded-[16px] bg-[#F5F5F7] text-[#1D1D1F] placeholder:text-[#86868B] focus:outline-none focus:bg-white focus:border-[#0071E3]/45 focus:ring-2 focus:ring-[#0071E3]/15 transition-all"
                   />
 
                   <div className="flex flex-wrap gap-1.5">
@@ -777,7 +818,7 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                         key={idx}
                         type="button"
                         onClick={() => setNlText(ex)}
-                        className="px-2 py-0.5 text-[11px] border border-[#E3E7ED] rounded text-[#5A6577] hover:bg-[#F3F5F8] hover:text-[#111827] whitespace-nowrap"
+                        className="px-2.5 py-1 text-[11px] bg-[#F5F5F7] border border-black/[0.04] rounded-full text-[#515154] hover:bg-[#E8E8ED] hover:text-[#1D1D1F] transition-colors whitespace-nowrap"
                       >
                         示例 {idx + 1}
                       </button>
@@ -786,11 +827,11 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
 
                   {/* Live Entity & Tag Recognition Preview */}
                   {nlText.trim() && (
-                    <div className="p-2.5 bg-[#FAFBFD] border border-[#E3E7ED] rounded-md space-y-1.5 text-[11.5px]">
-                      <div className="text-[#5A6577] font-medium">实时识别预览：</div>
+                    <div className="p-3 bg-[#F5F5F7] border border-black/[0.04] rounded-[16px] space-y-1.5 text-[11.5px]">
+                      <div className="text-[#515154] font-medium">实时识别预览：</div>
                       {parsedNl.entities.length > 0 && (
-                        <div className="text-[#111827]">
-                          <span className="text-[#697586]">实体：</span>
+                        <div className="text-[#1D1D1F]">
+                          <span className="text-[#86868B]">实体：</span>
                           {parsedNl.entities
                             .map((e) => `${e.name}(${ENTITY_META[e.type].label})`)
                             .join(' · ')}
@@ -798,13 +839,13 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                       )}
                       {(parsedNl.genres.length > 0 || parsedNl.themes.length > 0) && (
                         <div className="text-[#1E6B52]">
-                          <span className="text-[#697586]">标签：</span>
+                          <span className="text-[#86868B]">标签：</span>
                           {[...parsedNl.genres, ...parsedNl.themes].join(' · ')}
                         </div>
                       )}
                       {parsedNl.moods.length > 0 && (
-                        <div className="text-[#2B4C7E]">
-                          <span className="text-[#697586]">氛围：</span>
+                        <div className="text-[#0066CC]">
+                          <span className="text-[#86868B]">氛围：</span>
                           {parsedNl.moods.join(' · ')}
                         </div>
                       )}
@@ -818,7 +859,7 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                         parsedNl.themes.length === 0 &&
                         parsedNl.moods.length === 0 &&
                         parsedNl.unmatchedQuoted.length === 0 && (
-                          <div className="text-[#9AA4B2]">暂未命中已知实体或题材关键词</div>
+                          <div className="text-[#86868B]">暂未命中已知实体或题材关键词</div>
                         )}
                     </div>
                   )}
@@ -827,7 +868,7 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                     <button
                       type="button"
                       onClick={handleApplyParsedNl}
-                      className="flex-1 py-2 px-3 bg-[#2B4C7E] text-white text-xs font-medium rounded-md hover:bg-[#1E3A63] transition-colors whitespace-nowrap"
+                      className="flex-1 py-2 px-3.5 bg-[#0071E3] text-white text-xs font-medium rounded-full hover:bg-[#0077ED] transition-colors whitespace-nowrap"
                     >
                       解析并加入偏好
                     </button>
@@ -835,7 +876,7 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                       type="button"
                       disabled={expandLoading}
                       onClick={() => handleExpandCandidates(nlText.trim())}
-                      className="inline-flex items-center gap-1 py-2 px-3 border border-[#2B4C7E] text-[#2B4C7E] text-xs font-medium rounded-md hover:bg-[#EEF3F9] disabled:opacity-60 whitespace-nowrap"
+                      className="inline-flex items-center gap-1 py-2 px-3.5 border border-[#0071E3]/35 text-[#0066CC] text-xs font-medium rounded-full hover:bg-[#0071E3]/[0.06] transition-colors disabled:opacity-60 whitespace-nowrap"
                     >
                       {expandLoading ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -852,16 +893,16 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
               {fallbackOpen && (
                 <form
                   onSubmit={handleSubmitFallback}
-                  className="pt-3 border-t border-[#E3E7ED] space-y-2.5 text-xs"
+                  className="pt-3 border-t border-black/[0.06] space-y-2.5 text-xs"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-medium text-[#111827]">
+                    <span className="font-medium text-[#1D1D1F]">
                       未收录作品兜底设置
                     </span>
                     <button
                       type="button"
                       onClick={() => setFallbackOpen(false)}
-                      className="text-[#9AA4B2] hover:text-[#4B5565]"
+                      className="text-[#86868B] hover:text-[#1D1D1F]"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -872,7 +913,7 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                       onChange={(e) =>
                         setFallbackType(e.target.value as 'Movie' | 'Book' | 'Music')
                       }
-                      className="px-2 py-1.5 border border-[#CBD2DC] rounded bg-white"
+                      className="px-2.5 py-1.5 border border-black/[0.08] rounded-full bg-[#F5F5F7] text-[#1D1D1F]"
                     >
                       <option value="Movie">电影</option>
                       <option value="Book">图书</option>
@@ -883,11 +924,11 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                       onChange={(e) => setFallbackName(e.target.value)}
                       placeholder="作品名称"
                       required
-                      className="flex-1 min-w-0 px-2.5 py-1.5 border border-[#CBD2DC] rounded"
+                      className="flex-1 min-w-0 px-3 py-1.5 border border-transparent rounded-full bg-[#F5F5F7] text-[#1D1D1F] focus:outline-none focus:bg-white focus:border-[#0071E3]/45"
                     />
                   </div>
                   <div>
-                    <div className="text-[11px] text-[#697586] mb-1">勾选关联类型：</div>
+                    <div className="text-[11px] text-[#6E6E73] mb-1.5">勾选关联类型：</div>
                     <div className="flex flex-wrap gap-1">
                       {allGenres.map((g) => {
                         const on = fallbackGenres.includes(g);
@@ -900,10 +941,10 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                                 on ? prev.filter((x) => x !== g) : [...prev, g]
                               )
                             }
-                            className={`px-2 py-0.5 rounded border text-[11px] ${
+                            className={`px-2.5 py-0.5 rounded-full border text-[11px] transition-colors ${
                               on
-                                ? 'bg-[#EEF3F9] border-[#2B4C7E]/50 text-[#2B4C7E] font-medium'
-                                : 'bg-white border-[#E3E7ED] text-[#5A6577]'
+                                ? 'bg-[#0071E3]/10 border-[#0071E3]/35 text-[#0066CC] font-medium'
+                                : 'bg-[#F5F5F7] border-transparent text-[#515154] hover:bg-[#E8E8ED]'
                             }`}
                           >
                             {g}
@@ -913,7 +954,7 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                     </div>
                   </div>
                   <div>
-                    <div className="text-[11px] text-[#697586] mb-1">勾选关联主题（可选）：</div>
+                    <div className="text-[11px] text-[#6E6E73] mb-1.5">勾选关联主题（可选）：</div>
                     <div className="flex flex-wrap gap-1">
                       {allThemes.map((t) => {
                         const on = fallbackThemes.includes(t);
@@ -926,10 +967,10 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                                 on ? prev.filter((x) => x !== t) : [...prev, t]
                               )
                             }
-                            className={`px-2 py-0.5 rounded border text-[11px] ${
+                            className={`px-2.5 py-0.5 rounded-full border text-[11px] transition-colors ${
                               on
-                                ? 'bg-[#EBF4F0] border-[#1E6B52]/50 text-[#1E6B52] font-medium'
-                                : 'bg-white border-[#E3E7ED] text-[#5A6577]'
+                                ? 'bg-[#1E6B52]/10 border-[#1E6B52]/35 text-[#1E6B52] font-medium'
+                                : 'bg-[#F5F5F7] border-transparent text-[#515154] hover:bg-[#E8E8ED]'
                             }`}
                           >
                             {t}
@@ -941,14 +982,14 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                   <div className="flex gap-2 pt-1">
                     <button
                       type="submit"
-                      className="flex-1 py-1.5 px-2.5 bg-[#2B4C7E] text-white font-medium rounded hover:bg-[#1E3A63]"
+                      className="flex-1 py-2 px-3 bg-[#0071E3] text-white font-medium rounded-full hover:bg-[#0077ED] transition-colors"
                     >
                       临时入库并推荐
                     </button>
                     <button
                       type="button"
                       onClick={handleApplyFallbackTagsOnly}
-                      className="py-1.5 px-2.5 border border-[#CBD2DC] text-[#4B5565] rounded hover:bg-[#F3F5F8] whitespace-nowrap"
+                      className="py-2 px-3 border border-black/[0.08] text-[#515154] rounded-full hover:bg-[#F5F5F7] transition-colors whitespace-nowrap"
                     >
                       仅用标签
                     </button>
@@ -958,17 +999,17 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
             </div>
 
             {/* Active Cross-Domain Preference Seeds + Editable 1–5 Star Weights */}
-            <div className="bg-white border border-[#E3E7ED] rounded-lg p-5 space-y-3">
+            <div className="apple-surface rounded-[24px] p-6 space-y-3.5">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-[#111827]">当前偏好种子</h2>
+                <h2 className="text-[16px] font-semibold text-[#1D1D1F]">当前偏好种子</h2>
                 <div className="flex items-center gap-3">
-                  <span className="text-xs text-[#697586] tabular-nums">
+                  <span className="text-xs text-[#86868B] tabular-nums">
                     {profile.interactions.length} 项
                   </span>
                   <button
                     type="button"
                     onClick={handleResetProfile}
-                    className="inline-flex items-center gap-1 text-xs text-[#697586] hover:text-[#111827]"
+                    className="inline-flex items-center gap-1 text-xs text-[#6E6E73] hover:text-[#1D1D1F] transition-colors"
                   >
                     <RotateCcw className="w-3 h-3" />
                     重置
@@ -976,9 +1017,9 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                 </div>
               </div>
 
-              <div className="divide-y divide-[#EEF0F4] max-h-[240px] overflow-y-auto">
+              <div className="divide-y divide-black/[0.05] max-h-[240px] overflow-y-auto">
                 {profile.interactions.length === 0 ? (
-                  <div className="py-4 text-center text-xs text-[#9AA4B2]">
+                  <div className="py-4 text-center text-xs text-[#86868B]">
                     尚未添加偏好种子，请在上方搜索或输入一句话描述
                   </div>
                 ) : (
@@ -992,7 +1033,7 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                         className="py-2 flex items-center justify-between gap-2 text-[12.5px]"
                       >
                         <div className="min-w-0 flex-1">
-                          <div className="font-medium text-[#111827] truncate">{nd.name}</div>
+                          <div className="font-medium text-[#1D1D1F] truncate">{nd.name}</div>
                           <div className="flex items-center gap-2 mt-0.5">
                             <span
                               className="text-[11px]"
@@ -1017,7 +1058,7 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                                     className={`w-3 h-3 ${
                                       s <= starVal
                                         ? 'fill-[#9E4B2F] text-[#9E4B2F]'
-                                        : 'text-[#CBD2DC]'
+                                        : 'text-[#D2D2D7]'
                                     }`}
                                   />
                                 </button>
@@ -1028,7 +1069,7 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                         <button
                           type="button"
                           onClick={() => handleRemoveInteraction(inter.nodeId)}
-                          className="p-1 text-[#9AA4B2] hover:text-[#9E4B2F] shrink-0"
+                          className="p-1 text-[#86868B] hover:text-[#9E4B2F] shrink-0 transition-colors"
                           title="移除偏好"
                         >
                           <X className="w-3.5 h-3.5" />
@@ -1040,9 +1081,9 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
               </div>
 
               {/* Quick Genre/Theme Tags Toggle */}
-              <div className="pt-3 border-t border-[#E3E7ED] space-y-2">
-                <div className="text-[11px] text-[#697586]">偏好类型标签（点击实时切换）</div>
-                <div className="flex flex-wrap gap-1">
+              <div className="pt-3 border-t border-black/[0.06] space-y-2">
+                <div className="text-[11px] text-[#6E6E73]">偏好类型标签（点击实时切换）</div>
+                <div className="flex flex-wrap gap-1.5">
                   {allGenres.map((g) => {
                     const active = profile.preferredGenres.includes(g);
                     return (
@@ -1050,10 +1091,10 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                         key={g}
                         type="button"
                         onClick={() => handleToggleTag('genre', g)}
-                        className={`px-2 py-0.5 rounded border text-[11px] transition-colors ${
+                        className={`px-2.5 py-0.5 rounded-full border text-[11px] transition-colors ${
                           active
-                            ? 'bg-[#EEF3F9] border-[#2B4C7E]/45 text-[#2B4C7E] font-medium'
-                            : 'bg-white border-[#E3E7ED] text-[#5A6577] hover:bg-[#FAFBFD]'
+                            ? 'bg-[#0071E3]/10 border-[#0071E3]/35 text-[#0066CC] font-medium'
+                            : 'bg-[#F5F5F7] border-transparent text-[#515154] hover:bg-[#E8E8ED]'
                         }`}
                       >
                         {g}
@@ -1061,8 +1102,8 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                     );
                   })}
                 </div>
-                <div className="text-[11px] text-[#697586] pt-1">偏好主题标签</div>
-                <div className="flex flex-wrap gap-1">
+                <div className="text-[11px] text-[#6E6E73] pt-1">偏好主题标签</div>
+                <div className="flex flex-wrap gap-1.5">
                   {allThemes.map((t) => {
                     const active = profile.preferredThemes.includes(t);
                     return (
@@ -1070,10 +1111,10 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                         key={t}
                         type="button"
                         onClick={() => handleToggleTag('theme', t)}
-                        className={`px-2 py-0.5 rounded border text-[11px] transition-colors ${
+                        className={`px-2.5 py-0.5 rounded-full border text-[11px] transition-colors ${
                           active
-                            ? 'bg-[#EBF4F0] border-[#1E6B52]/45 text-[#1E6B52] font-medium'
-                            : 'bg-white border-[#E3E7ED] text-[#5A6577] hover:bg-[#FAFBFD]'
+                            ? 'bg-[#1E6B52]/10 border-[#1E6B52]/35 text-[#1E6B52] font-medium'
+                            : 'bg-[#F5F5F7] border-transparent text-[#515154] hover:bg-[#E8E8ED]'
                         }`}
                       >
                         {t}
@@ -1085,9 +1126,9 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
             </div>
 
             {/* Preset Profiles */}
-            <div className="bg-white border border-[#E3E7ED] rounded-lg p-5 space-y-2.5">
-              <h2 className="text-sm font-semibold text-[#111827]">快速切换典型画像</h2>
-              <div className="grid grid-cols-2 gap-2">
+            <div className="apple-surface rounded-[24px] p-6 space-y-3">
+              <h2 className="text-[16px] font-semibold text-[#1D1D1F]">快速切换典型画像</h2>
+              <div className="grid grid-cols-2 gap-2.5">
                 {PRESET_USER_PROFILES.map((p) => {
                   const active = profile.id === p.id;
                   return (
@@ -1095,14 +1136,14 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                       key={p.id}
                       type="button"
                       onClick={() => handleSelectPreset(p)}
-                      className={`text-left p-2.5 rounded-md border text-xs transition-colors ${
+                      className={`text-left p-3 rounded-[16px] border text-[12.5px] transition-all ${
                         active
-                          ? 'bg-[#EEF3F9] border-[#2B4C7E] text-[#111827]'
-                          : 'bg-white border-[#E3E7ED] text-[#4B5565] hover:bg-[#FAFBFD]'
+                          ? 'bg-[#0071E3]/[0.08] border-[#0071E3]/45 text-[#1D1D1F]'
+                          : 'bg-[#F5F5F7] border-transparent text-[#515154] hover:bg-[#ECECF0]'
                       }`}
                     >
                       <div className="font-semibold truncate">{p.name}</div>
-                      <div className="text-[11px] text-[#697586] mt-0.5 truncate">
+                      <div className="text-[11px] text-[#6E6E73] mt-0.5 truncate">
                         {p.isColdStart ? '纯跨域冷启动' : '混合域历史'}
                       </div>
                     </button>
@@ -1112,13 +1153,13 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
             </div>
 
             {/* Algorithm Weight Tuning */}
-            <div className="bg-white border border-[#E3E7ED] rounded-lg p-5 space-y-3.5">
+            <div className="apple-surface rounded-[24px] p-6 space-y-4">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-[#111827]">推荐权重与参数调节</h2>
+                <h2 className="text-[16px] font-semibold text-[#1D1D1F]">推荐权重与参数调节</h2>
                 <button
                   type="button"
                   onClick={() => setParams(DEFAULT_ALGO_PARAMS)}
-                  className="text-xs text-[#2B4C7E] hover:underline"
+                  className="text-[12.5px] text-[#0066CC] hover:underline"
                 >
                   恢复默认
                 </button>
@@ -1131,10 +1172,10 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                 { key: 'deltaQuality' as const, label: 'δ 质量与热度先验', min: 0, max: 0.6, step: 0.05 },
                 { key: 'mmrLambda' as const, label: 'λ MMR 相关性偏好 (越小越多样)', min: 0.3, max: 1, step: 0.05 },
               ].map((s) => (
-                <div key={s.key} className="space-y-1">
+                <div key={s.key} className="space-y-1.5">
                   <div className="flex justify-between text-[12px]">
-                    <span className="text-[#4B5565]">{s.label}</span>
-                    <span className="font-mono text-[#111827] tabular-nums">
+                    <span className="text-[#515154]">{s.label}</span>
+                    <span className="font-mono text-[#1D1D1F] tabular-nums">
                       {params[s.key].toFixed(2)}
                     </span>
                   </div>
@@ -1145,21 +1186,21 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                     step={s.step}
                     value={params[s.key]}
                     onChange={(e) => setParams((p) => ({ ...p, [s.key]: Number(e.target.value) }))}
-                    className="w-full accent-[#2B4C7E]"
+                    className="w-full accent-[#0071E3]"
                   />
                 </div>
               ))}
 
-              <div className="pt-2 border-t border-[#E3E7ED] flex items-center justify-between text-xs">
-                <span className="text-[#4B5565]">Top-K 返回数量</span>
-                <div className="inline-flex gap-1 p-0.5 bg-[#F2F4F7] rounded">
+              <div className="pt-3 border-t border-black/[0.06] flex items-center justify-between text-[12.5px]">
+                <span className="text-[#515154]">Top-K 返回数量</span>
+                <div className="inline-flex gap-0.5 p-0.5 bg-[#E8E8ED] rounded-full">
                   {[5, 8, 10, 12].map((k) => (
                     <button
                       key={k}
                       type="button"
                       onClick={() => setParams((p) => ({ ...p, topK: k }))}
-                      className={`px-2 py-0.5 rounded font-mono tabular-nums ${
-                        params.topK === k ? 'bg-white text-[#111827] shadow-xs' : 'text-[#5A6577]'
+                      className={`px-2.5 py-0.5 rounded-full font-mono text-[12px] tabular-nums transition-colors ${
+                        params.topK === k ? 'bg-white text-[#1D1D1F] shadow-xs' : 'text-[#515154]'
                       }`}
                     >
                       {k}
@@ -1172,17 +1213,17 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
 
           {/* Right Panel: Algorithm Switcher + Ranked Recommendations */}
           <div className="xl:col-span-8 space-y-4">
-            <div className="bg-white border border-[#E3E7ED] rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-              <div className="inline-flex flex-wrap items-center gap-1 p-0.5 bg-[#F2F4F7] rounded-md">
+            <div className="apple-surface rounded-[20px] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="inline-flex flex-wrap items-center gap-0.5 p-0.5 bg-[#E8E8ED] rounded-full">
                 {ALGO_OPTIONS.map((opt) => (
                   <button
                     key={opt.mode}
                     type="button"
                     onClick={() => setMode(opt.mode)}
-                    className={`px-2.5 py-1.5 text-xs font-medium rounded whitespace-nowrap transition-colors ${
+                    className={`px-3 py-1.5 text-[12px] font-medium rounded-full whitespace-nowrap transition-colors ${
                       mode === opt.mode
-                        ? 'bg-white text-[#111827] shadow-xs'
-                        : 'text-[#5A6577] hover:text-[#111827]'
+                        ? 'bg-white text-[#1D1D1F] shadow-xs'
+                        : 'text-[#515154] hover:text-[#1D1D1F]'
                     }`}
                   >
                     {opt.short}
@@ -1194,17 +1235,17 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                   type="button"
                   disabled={expandLoading}
                   onClick={() => handleExpandCandidates()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-[#2B4C7E]/45 text-[#2B4C7E] bg-white rounded-md hover:bg-[#EEF3F9] disabled:opacity-60 whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[12px] font-medium bg-[#0071E3] text-white rounded-full hover:bg-[#0077ED] disabled:opacity-60 transition-colors whitespace-nowrap"
                 >
                   {expandLoading ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   ) : (
                     <Globe className="w-3.5 h-3.5" />
                   )}
-                  {expandLoading ? '扩充片库中…' : '联网扩充候选片库'}
+                  {expandLoading ? '扩充片库中…' : '联网扩充片库'}
                 </button>
-                <div className="text-xs text-[#697586] tabular-nums whitespace-nowrap">
-                  返回 {recs.length} 部电影 · {elapsedMs}ms
+                <div className="text-[12px] text-[#6E6E73] tabular-nums whitespace-nowrap">
+                  返回 {recs.length} 部 · {elapsedMs}ms
                 </div>
               </div>
             </div>
@@ -1270,9 +1311,9 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                       opacity: { duration: 0.22 },
                       y: { duration: 0.24, ease: EASE_OUT_EXPO },
                     }}
-                    className="group surface-elevated surface-elevated-interactive rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row gap-4"
+                    className="group apple-surface apple-surface-interactive rounded-[24px] p-5 sm:p-6 flex flex-col sm:flex-row gap-5"
                   >
-                    <div className="w-full sm:w-[96px] h-[128px] shrink-0 rounded-lg overflow-hidden bg-[#ECEFF3]">
+                    <div className="w-full sm:w-[104px] h-[142px] shrink-0 rounded-[16px] overflow-hidden bg-[#ECECF0] shadow-[0_6px_18px_-8px_rgba(0,0,0,0.2)]">
                       {!failedCovers[item.movie.id] ? (
                         <img
                           src={coverUrl}
@@ -1281,10 +1322,10 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                           onError={() =>
                             setFailedCovers((prev) => ({ ...prev, [item.movie.id]: true }))
                           }
-                          className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
+                          className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.05]"
                         />
                       ) : (
-                        <div className="w-full h-full flex items-center justify-center p-2 text-center text-[11px] font-medium text-[#4B5565] bg-gradient-to-br from-[#EEF3F9] to-[#EBF4F0]">
+                        <div className="w-full h-full flex items-center justify-center p-2 text-center text-[11px] font-medium text-[#515154] bg-gradient-to-br from-[#F5F5F7] to-[#E8E8ED]">
                           {item.movie.name}
                         </div>
                       )}
@@ -1294,22 +1335,22 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                       <div>
                         <div className="flex flex-wrap items-baseline justify-between gap-2">
                           <div className="flex items-baseline gap-2.5 min-w-0">
-                            <span className="font-mono text-sm font-semibold text-[#2B4C7E] tabular-nums">
+                            <span className="font-mono text-sm font-semibold text-[#0071E3] tabular-nums">
                               {String(item.rank).padStart(2, '0')}
                             </span>
-                            <h3 className="text-base font-semibold text-[#111827] truncate">
+                            <h3 className="text-base font-semibold text-[#1D1D1F] tracking-[-0.015em] truncate">
                               {item.movie.name}
                             </h3>
-                            <span className="text-xs text-[#697586] tabular-nums whitespace-nowrap">
+                            <span className="text-xs text-[#6E6E73] tabular-nums whitespace-nowrap">
                               {item.movie.year} · {item.movie.rating?.toFixed(1)} 分
                             </span>
                           </div>
-                          <div className="font-mono text-base font-semibold text-[#111827] tabular-nums">
+                          <div className="font-mono text-base font-semibold text-[#1D1D1F] tabular-nums">
                             {item.score.toFixed(3)}
                           </div>
                         </div>
 
-                        <div className="text-[12px] text-[#5A6577] mt-1">
+                        <div className="text-[12px] text-[#6E6E73] mt-1">
                           {item.movie.country}
                           {item.linkedPeople.length > 0 &&
                             ` · 主创：${item.linkedPeople.slice(0, 3).join(' / ')}`}
@@ -1318,18 +1359,18 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                         </div>
 
                         {item.movie.description && (
-                          <p className="text-[13px] text-[#4B5565] mt-1.5 leading-relaxed line-clamp-2">
+                          <p className="text-[13px] text-[#515154] mt-1.5 leading-relaxed line-clamp-2">
                             {item.movie.description}
                           </p>
                         )}
                       </div>
 
                       <div className="space-y-1">
-                        <div className="h-2 w-full bg-[#F1F3F6] rounded-full overflow-hidden flex">
+                        <div className="h-2 w-full bg-[#F5F5F7] rounded-full overflow-hidden flex">
                           <div
                             title={`多跳路径贡献: ${item.breakdown.pathScore.toFixed(3)}`}
                             style={{ width: `${(item.breakdown.pathScore / maxBar) * 100}%` }}
-                            className="bg-[#2B4C7E] h-full"
+                            className="bg-[#0071E3] h-full"
                           />
                           <div
                             title={`跨域桥接贡献: ${item.breakdown.crossDomainScore.toFixed(3)}`}
@@ -1346,11 +1387,11 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                           <div
                             title={`质量先验贡献: ${item.breakdown.qualityScore.toFixed(3)}`}
                             style={{ width: `${(item.breakdown.qualityScore / maxBar) * 100}%` }}
-                            className="bg-[#94A3B8] h-full"
+                            className="bg-[#AEAEB2] h-full"
                           />
                         </div>
-                        <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-[#697586] tabular-nums">
-                          <span className="text-[#2B4C7E]">
+                        <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-[#6E6E73] tabular-nums">
+                          <span className="text-[#0066CC]">
                             路径 {item.breakdown.pathScore.toFixed(3)}
                           </span>
                           <span className="text-[#9E4B2F]">
@@ -1364,14 +1405,14 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                       </div>
 
                       {item.evidencePaths.length > 0 && (
-                        <div className="bg-[#FAFBFD] border border-[#EDF0F4] rounded-md px-3 py-2 space-y-1 text-[11.5px] text-[#4B5565]">
+                        <div className="bg-[#F5F5F7] border border-black/[0.04] rounded-[14px] px-3.5 py-2.5 space-y-1 text-[11.5px] text-[#515154]">
                           {item.evidencePaths.slice(0, 2).map((p, idx) => (
                             <div key={idx} className="truncate">
                               <span
                                 className={
                                   p.isCrossDomain
                                     ? 'text-[#9E4B2F] font-medium mr-1.5'
-                                    : 'text-[#2B4C7E] font-medium mr-1.5'
+                                    : 'text-[#0066CC] font-medium mr-1.5'
                                 }
                               >
                                 {p.isCrossDomain ? '跨域路径' : '同域路径'}
@@ -1379,11 +1420,11 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                               {p.steps.map((s, si) => (
                                 <span key={si}>
                                   {si > 0 && (
-                                    <span className="text-[#697586] mx-1">
+                                    <span className="text-[#86868B] mx-1">
                                       —[{s.edgeType ? RELATION_META[s.edgeType].label : '关联'}]→
                                     </span>
                                   )}
-                                  <span className="text-[#111827] font-medium">{s.nodeName}</span>
+                                  <span className="text-[#1D1D1F] font-medium">{s.nodeName}</span>
                                 </span>
                               ))}
                             </div>
@@ -1399,18 +1440,18 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                           {item.linkedMusic.length > 0 &&
                             `关联原声：${item.linkedMusic.slice(0, 2).join(' / ')}`}
                         </span>
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-center gap-2.5 shrink-0">
                           <button
                             type="button"
                             onClick={() => setExplainItem(item)}
-                            className="text-xs font-medium text-[#2B4C7E] hover:underline whitespace-nowrap"
+                            className="text-[12.5px] font-medium text-[#0066CC] hover:underline whitespace-nowrap"
                           >
                             查看解释子图
                           </button>
                           <button
                             type="button"
                             onClick={() => handleLikeRecommended(item.movie.id, item.movie.name)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs border border-[#CBD2DC] rounded-md text-[#111827] hover:bg-[#F3F5F8] whitespace-nowrap"
+                            className="inline-flex items-center gap-1 px-3 py-1.5 text-[12px] font-medium bg-[#F5F5F7] rounded-full text-[#1D1D1F] hover:bg-[#E8E8ED] transition-colors whitespace-nowrap"
                           >
                             <ThumbsUp className="w-3 h-3" />
                             喜欢
@@ -1426,15 +1467,17 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
         </div>
       ) : (
         <div className="space-y-6">
-          <div className="bg-white border border-[#E3E7ED] rounded-lg p-6 space-y-5">
+          <div className="apple-surface rounded-[24px] p-7 space-y-6">
             <div>
-              <h2 className="text-base font-semibold text-[#111827]">跨域知识图谱推荐算法流程</h2>
-              <p className="text-sm text-[#5A6577] mt-1">
-                结合异构多跳路径传播、跨领域桥接激励与 MMR 多样性重排，兼顾冷启动召回精度与结果可解释性
+              <h2 className="text-[18px] font-semibold tracking-[-0.01em] text-[#1D1D1F]">
+                跨域知识图谱推荐算法流程
+              </h2>
+              <p className="text-[13.5px] text-[#6E6E73] mt-1">
+                结合异构多跳路径传播、跨领域桥接激励与 MMR 多样性重排，兼顾冷启动召回精度与结果可解释性。
               </p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-5 gap-3 items-stretch">
+            <div className="grid grid-cols-1 md:grid-cols-5 gap-3.5 items-stretch">
               {[
                 { step: '01', title: '跨域偏好编码', desc: '通过联想检索或自然语言提取电影/图书/音乐/人物种子及星级权重 w = r/5' },
                 { step: '02', title: '多跳子图传播', desc: '沿改编、配乐、创作者、主题边执行 ≤2 跳加权路径扩散' },
@@ -1444,53 +1487,53 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
               ].map((st, idx) => (
                 <div
                   key={st.step}
-                  className="relative border border-[#E3E7ED] bg-[#FAFBFD] rounded-md p-4 flex flex-col gap-1.5"
+                  className="relative bg-[#F5F5F7] rounded-[18px] p-4 flex flex-col gap-1.5"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-mono text-xs font-semibold text-[#2B4C7E]">{st.step}</span>
-                    {idx < 4 && <ArrowRight className="w-3.5 h-3.5 text-[#9AA4B2] hidden md:block" />}
+                    <span className="font-mono text-[12px] font-semibold text-[#0071E3]">{st.step}</span>
+                    {idx < 4 && <ArrowRight className="w-3.5 h-3.5 text-[#86868B] hidden md:block" />}
                   </div>
-                  <div className="text-sm font-semibold text-[#111827]">{st.title}</div>
-                  <div className="text-[12px] leading-relaxed text-[#5A6577]">{st.desc}</div>
+                  <div className="text-[14px] font-semibold text-[#1D1D1F]">{st.title}</div>
+                  <div className="text-[12px] leading-relaxed text-[#6E6E73]">{st.desc}</div>
                 </div>
               ))}
             </div>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="bg-white border border-[#E3E7ED] rounded-lg p-6 space-y-3">
-              <h3 className="text-sm font-semibold text-[#111827]">融合评分目标函数</h3>
-              <div className="p-4 bg-[#17202E] text-[#E6EDF5] font-mono text-[13px] rounded-md overflow-x-auto leading-relaxed">
+            <div className="apple-surface rounded-[24px] p-7 space-y-4">
+              <h3 className="text-[16px] font-semibold text-[#1D1D1F]">融合评分目标函数</h3>
+              <div className="p-5 bg-[#12161F] text-[#E8EEF7] font-mono text-[13px] rounded-[18px] overflow-x-auto leading-relaxed">
                 Score(u, m) = α · S_path(u, m) + β · S_cross(u, m)
                 <br />
                 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;+ γ · Cos(V_u, V_m) + δ · S_qual(m)
               </div>
-              <ul className="text-[13px] text-[#4B5565] space-y-1.5 list-disc pl-5">
+              <ul className="text-[13px] text-[#515154] space-y-2 list-disc pl-5">
                 <li>
-                  <span className="font-mono text-[#111827]">S_path(u, m)</span>：从用户交互实体出发，经加权关系边及枢纽节点衰减系数传播至电影 m 的归一化路径能量。
+                  <span className="font-mono text-[#1D1D1F]">S_path(u, m)</span>：从用户交互实体出发，经加权关系边及枢纽节点衰减系数传播至电影 m 的归一化路径能量。
                 </li>
                 <li>
-                  <span className="font-mono text-[#111827]">S_cross(u, m)</span>：专门衡量来自图书 (Book) 与音乐 (Music) 跨域种子对目标电影的支撑强度，显著缓解冷启动稀疏性。
+                  <span className="font-mono text-[#1D1D1F]">S_cross(u, m)</span>：专门衡量来自图书 (Book) 与音乐 (Music) 跨域种子对目标电影的支撑强度，显著缓解冷启动稀疏性。
                 </li>
                 <li>
-                  <span className="font-mono text-[#111827]">Cos(V_u, V_m)</span>：类型、主题、氛围与创作者二值属性向量的余弦相似度。
+                  <span className="font-mono text-[#1D1D1F]">Cos(V_u, V_m)</span>：类型、主题、氛围与创作者二值属性向量的余弦相似度。
                 </li>
               </ul>
             </div>
 
-            <div className="bg-white border border-[#E3E7ED] rounded-lg p-6 space-y-3">
-              <h3 className="text-sm font-semibold text-[#111827]">MMR 最大边际相关性重排</h3>
-              <div className="p-4 bg-[#17202E] text-[#E6EDF5] font-mono text-[13px] rounded-md overflow-x-auto leading-relaxed">
+            <div className="apple-surface rounded-[24px] p-7 space-y-4">
+              <h3 className="text-[16px] font-semibold text-[#1D1D1F]">MMR 最大边际相关性重排</h3>
+              <div className="p-5 bg-[#12161F] text-[#E8EEF7] font-mono text-[13px] rounded-[18px] overflow-x-auto leading-relaxed">
                 MMR = arg max [ λ · Score(u, m)
                 <br />
                 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;- (1 - λ) · max Sim(m, m_s) ]
               </div>
-              <ul className="text-[13px] text-[#4B5565] space-y-1.5 list-disc pl-5">
+              <ul className="text-[13px] text-[#515154] space-y-2 list-disc pl-5">
                 <li>
-                  当 <span className="font-mono text-[#111827]">λ = 1.0</span> 时退化为纯相关性降序排列；适当降低 λ（如 0.70–0.86）可在保持高 NDCG 的前提下显著提升题材与主题覆盖多样性。
+                  当 <span className="font-mono text-[#1D1D1F]">λ = 1.0</span> 时退化为纯相关性降序排列；适当降低 λ（如 0.70–0.86）可在保持高 NDCG 的前提下显著提升题材与主题覆盖多样性。
                 </li>
                 <li>
-                  所有权重参数 <span className="font-mono text-[#111827]">α, β, γ, δ, λ</span> 均可在“推荐工作台”中实时滑动验证排序变化与分数构成。
+                  所有权重参数 <span className="font-mono text-[#1D1D1F]">α, β, γ, δ, λ</span> 均可在“推荐工作台”中实时滑动验证排序变化与分数构成。
                 </li>
               </ul>
             </div>
@@ -1513,24 +1556,24 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
               initial={{ opacity: 0, y: 12, scale: 0.97 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 8, scale: 0.98 }}
-              transition={{ duration: 0.22, ease: EASE_OUT_EXPO }}
-              className="bg-white border border-[#E3E7ED] rounded-xl w-full max-w-4xl max-h-[90vh] overflow-y-auto p-6 space-y-4"
-              style={{ boxShadow: 'var(--shadow-float)' }}
+              transition={{ duration: 0.24, ease: EASE_OUT_EXPO }}
+              className="bg-white/95 backdrop-blur-2xl border border-black/[0.08] rounded-[28px] w-full max-w-4xl max-h-[90vh] overflow-y-auto p-6 sm:p-7 space-y-5"
+              style={{ boxShadow: 'var(--shadow-apple-float)' }}
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="flex items-start justify-between gap-4 pb-3 border-b border-[#EEF0F4]">
+              <div className="flex items-start justify-between gap-4 pb-3.5 border-b border-black/[0.06]">
                 <div>
-                  <h3 className="text-lg font-semibold text-[#111827]">
+                  <h3 className="text-[20px] font-semibold tracking-[-0.015em] text-[#1D1D1F]">
                     推荐解释子图：《{explainItem.movie.name}》
                   </h3>
-                  <p className="text-xs text-[#5A6577] mt-0.5">{explainItem.reasonSummary}</p>
+                  <p className="text-[13px] text-[#6E6E73] mt-0.5">{explainItem.reasonSummary}</p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setExplainItem(null)}
-                  className="p-1.5 text-[#697586] hover:text-[#111827] transition-colors rounded-md"
+                  className="p-2 text-[#6E6E73] hover:text-[#1D1D1F] hover:bg-black/[0.05] transition-colors rounded-full"
                 >
-                  <X className="w-5 h-5" />
+                  <X className="w-4 h-4" />
                 </button>
               </div>
 
@@ -1543,19 +1586,19 @@ export const RecommendView: React.FC<RecommendViewProps> = ({
                 highlightEdgeIds={explainSubgraph.highlightEdges}
               />
 
-              <div className="space-y-1.5 text-[12.5px]">
-                <div className="font-medium text-[#111827]">关键推理路径证据：</div>
+              <div className="space-y-2 text-[12.5px]">
+                <div className="font-semibold text-[#1D1D1F]">关键推理路径证据</div>
                 {explainItem.evidencePaths.length === 0 ? (
-                  <div className="text-[#697586]">基于全局质量与属性特征相似度命中。</div>
+                  <div className="text-[#6E6E73]">基于全局质量与属性特征相似度命中。</div>
                 ) : (
                   explainItem.evidencePaths.map((p, idx) => (
                     <div
                       key={idx}
-                      className="px-3 py-2 bg-[#FAFBFD] border border-[#E3E7ED] rounded-lg text-[#4B5565]"
+                      className="px-4 py-2.5 bg-[#F5F5F7] rounded-[14px] text-[#515154]"
                     >
                       <span className="font-mono text-[#9E4B2F] mr-2">#{idx + 1}</span>
                       {p.summary}
-                      <span className="ml-2 font-mono text-[11px] text-[#697586] tabular-nums">
+                      <span className="ml-2 font-mono text-[11px] text-[#86868B] tabular-nums">
                         (贡献 {p.score.toFixed(3)})
                       </span>
                     </div>

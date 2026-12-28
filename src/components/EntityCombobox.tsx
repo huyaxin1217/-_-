@@ -19,6 +19,7 @@ interface EntityComboboxProps {
   onQueryChange: (q: string) => void;
   onWebLookup?: (q: string) => void;
   onEnterSubmit?: () => void;
+  getCreatorHint?: (node: EntityNode) => string | undefined;
 }
 
 export const EntityCombobox: React.FC<EntityComboboxProps> = ({
@@ -36,6 +37,7 @@ export const EntityCombobox: React.FC<EntityComboboxProps> = ({
   onQueryChange,
   onWebLookup,
   onEnterSubmit,
+  getCreatorHint,
 }) => {
   const [open, setOpen] = useState(false);
   const [activeIdx, setActiveIdx] = useState(0);
@@ -135,7 +137,7 @@ export const EntityCombobox: React.FC<EntityComboboxProps> = ({
   return (
     <div ref={boxRef} className="relative min-w-0 flex-1">
       {label && (
-        <div className="text-[11px] text-[#697586] mb-1 flex items-center justify-between gap-2">
+        <div className="text-[11px] text-[#6E6E73] mb-1.5 flex items-center justify-between gap-2">
           <span>{label}</span>
           {selectedNode && (
             <span
@@ -149,7 +151,7 @@ export const EntityCombobox: React.FC<EntityComboboxProps> = ({
       )}
 
       <div className="relative">
-        <Search className="w-3.5 h-3.5 text-[#697586] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <Search className="w-3.5 h-3.5 text-[#86868B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input
           type="text"
           value={query}
@@ -165,16 +167,16 @@ export const EntityCombobox: React.FC<EntityComboboxProps> = ({
           }}
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
-          className="w-full pl-8 pr-7 py-1.5 text-[12.5px] border border-[#CBD2DC] rounded-md bg-white text-[#111827] placeholder:text-[#9AA4B2] focus:outline-none focus:border-[#2B4C7E] disabled:opacity-60"
+          className="w-full pl-8.5 pr-7 py-2 text-[12.5px] border border-transparent rounded-full bg-[#F5F5F7] text-[#1D1D1F] placeholder:text-[#86868B] focus:outline-none focus:bg-white focus:border-[#0071E3]/50 focus:ring-2 focus:ring-[#0071E3]/15 transition-all disabled:opacity-60"
         />
         {loading ? (
-          <Loader2 className="w-3.5 h-3.5 text-[#2B4C7E] animate-spin absolute right-2 top-1/2 -translate-y-1/2" />
+          <Loader2 className="w-3.5 h-3.5 text-[#0071E3] animate-spin absolute right-2.5 top-1/2 -translate-y-1/2" />
         ) : query ? (
           <button
             type="button"
             onClick={handleClear}
             aria-label="清空输入"
-            className="absolute right-2 top-1/2 -translate-y-1/2 text-[#9AA4B2] hover:text-[#4B5565]"
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#86868B] hover:text-[#1D1D1F] transition-colors"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -182,7 +184,13 @@ export const EntityCombobox: React.FC<EntityComboboxProps> = ({
       </div>
 
       {open && !disabled && (
-        <div className="absolute left-0 right-0 top-[calc(100%+4px)] z-40 bg-white border border-[#CBD2DC] rounded-md shadow-sm max-h-[290px] overflow-y-auto divide-y divide-[#F2F4F7]">
+        <div
+          className="absolute left-0 right-0 top-[calc(100%+6px)] z-40 bg-white/95 backdrop-blur-xl border border-black/[0.08] rounded-[18px] max-h-[290px] overflow-y-auto divide-y divide-black/[0.05]"
+          style={{
+            boxShadow:
+              '0 18px 40px -16px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.04)',
+          }}
+        >
           {results.length > 0 ? (
             results.map((node, idx) => {
               const meta = ENTITY_META[node.type];
@@ -193,12 +201,12 @@ export const EntityCombobox: React.FC<EntityComboboxProps> = ({
                   type="button"
                   onMouseEnter={() => setActiveIdx(idx)}
                   onClick={() => handlePick(node)}
-                  className={`w-full text-left px-3 py-2 flex items-start justify-between gap-2 text-[12px] transition-colors ${
+                  className={`w-full text-left px-3.5 py-2.5 flex items-start justify-between gap-2 text-[12px] transition-colors ${
                     idx === activeIdx
-                      ? 'bg-[#EEF3F9]'
+                      ? 'bg-[#0071E3]/[0.08]'
                       : isSelected
-                        ? 'bg-[#FAFBFD]'
-                        : 'hover:bg-[#FAFBFD]'
+                        ? 'bg-[#F5F5F7]'
+                        : 'hover:bg-[#F5F5F7]/70'
                   }`}
                 >
                   <div className="min-w-0 flex-1">
@@ -207,20 +215,21 @@ export const EntityCombobox: React.FC<EntityComboboxProps> = ({
                         className="w-2 h-2 rounded-full shrink-0"
                         style={{ backgroundColor: meta.color }}
                       />
-                      <span className="font-medium text-[#111827] truncate">{node.name}</span>
+                      <span className="font-medium text-[#1D1D1F] truncate">{node.name}</span>
                       {duplicateNames.has(node.name.trim().toLowerCase()) && node.year && (
-                        <span className="text-[11px] text-[#2B4C7E] font-mono shrink-0">
+                        <span className="text-[11px] text-[#0066CC] font-mono shrink-0">
                           ({node.year})
                         </span>
                       )}
                       {node.enName && node.enName !== node.name && (
-                        <span className="text-[11px] text-[#697586] truncate hidden sm:inline">
+                        <span className="text-[11px] text-[#6E6E73] truncate hidden sm:inline">
                           {node.enName}
                         </span>
                       )}
                     </div>
-                    <div className="text-[11px] text-[#697586] mt-0.5 truncate pl-3.5">
+                    <div className="text-[11px] text-[#6E6E73] mt-0.5 truncate pl-3.5">
                       <span style={{ color: meta.color }}>{meta.label}</span>
+                      {getCreatorHint?.(node) ? ` · ${getCreatorHint(node)}` : ''}
                       {node.role ? ` · ${node.role}` : ''}
                       {node.year ? ` · ${node.year}` : ''}
                       {node.country ? ` · ${node.country}` : ''}
@@ -231,13 +240,13 @@ export const EntityCombobox: React.FC<EntityComboboxProps> = ({
               );
             })
           ) : (
-            <div className="px-3 py-2.5 text-[12px] text-[#697586]">
-              本地图谱暂未匹配到「<span className="text-[#111827] font-medium">{trimmed}</span>」
+            <div className="px-3.5 py-3 text-[12px] text-[#6E6E73]">
+              本地图谱暂未匹配到「<span className="text-[#1D1D1F] font-medium">{trimmed}</span>」
             </div>
           )}
 
           {trimmed && onWebLookup && !hasExactMatch && (
-            <div className="p-2 bg-[#FAFBFD]">
+            <div className="p-2.5 bg-[#F5F5F7]/70">
               <button
                 type="button"
                 disabled={loading}
@@ -245,7 +254,7 @@ export const EntityCombobox: React.FC<EntityComboboxProps> = ({
                   setOpen(false);
                   onWebLookup(trimmed);
                 }}
-                className="w-full py-1.5 px-2.5 text-xs font-medium bg-[#2B4C7E] text-white rounded hover:bg-[#1E3A63] disabled:opacity-60 inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+                className="w-full py-2 px-3 text-xs font-medium bg-[#0071E3] text-white rounded-full hover:bg-[#0077ED] transition-colors disabled:opacity-60 inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
               >
                 {loading ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
